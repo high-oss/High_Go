@@ -63,20 +63,20 @@ func TestResolveConfigWebsocketHost(t *testing.T) {
 // Pins the production feed host as a literal, deliberately not just against
 // Environments (which TestResolveConfigWebsocketHost already does): this is
 // the "prove the default without dialling it" assertion for
-// openapi-feed.high.live, which is not deployed yet and must never be
+// openapi-feed.high.live, which does not exist in DNS and must never be
 // connected to by anything in this suite. Sandbox is pinned empty too --
 // "the sandbox entry stays absent on purpose" (datafeed plan, Phase 2):
 // there is no sandbox feed, and NewFeed refuses to build one (see
 // TestFeedSandboxRefusedAtConstruction).
 func TestResolveConfigWebsocketHostDefaultsToTheRealFeedHost(t *testing.T) {
-	if got := Environments[EnvironmentProduction].WS; got != "wss://openapi-feed.high.live" {
-		t.Fatalf("production feed host = %q, want wss://openapi-feed.high.live", got)
+	if got := Environments[EnvironmentProduction].WS; got != "wss://open-feed.high.live" {
+		t.Fatalf("production feed host = %q, want wss://open-feed.high.live", got)
 	}
 	if got := Environments[EnvironmentSandbox].WS; got != "" {
 		t.Fatalf("sandbox feed host = %q, want empty (no sandbox feed)", got)
 	}
-	if got := mustResolve(t, Options{}).wsBaseURL; got != "wss://openapi-feed.high.live" {
-		t.Fatalf("resolved default wsBaseURL = %q, want wss://openapi-feed.high.live", got)
+	if got := mustResolve(t, Options{}).wsBaseURL; got != "wss://open-feed.high.live" {
+		t.Fatalf("resolved default wsBaseURL = %q, want wss://open-feed.high.live", got)
 	}
 }
 

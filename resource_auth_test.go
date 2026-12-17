@@ -30,6 +30,7 @@ func TestAuthGenerateAccessTokenSendsQueryParamsWithAPIKey(t *testing.T) {
 	ts := highopenapi.StartTestServer(func(w http.ResponseWriter, r *http.Request, _ int) {
 		highopenapi.WriteJSON(w, 200, highopenapi.Envelope("r", map[string]any{
 			"accessToken": "jwt", "expiresAt": "2026-09-28T06:30:56.123Z",
+			"dataPlan": map[string]any{"active": false, "cancelAtPeriodEnd": false},
 		}))
 	})
 	defer ts.Close()
@@ -40,6 +41,9 @@ func TestAuthGenerateAccessTokenSendsQueryParamsWithAPIKey(t *testing.T) {
 	}
 	if token.AccessToken != "jwt" {
 		t.Errorf("AccessToken = %q", token.AccessToken)
+	}
+	if token.DataPlan == nil || token.DataPlan.Active || token.DataPlan.PlanCode != nil || token.DataPlan.ExpiresAt != nil {
+		t.Errorf("DataPlan = %+v", token.DataPlan)
 	}
 	req := ts.Req(0)
 	if !strings.Contains(req.URL, "clientId=C1") || !strings.Contains(req.URL, "tOtp=123456") {

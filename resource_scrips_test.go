@@ -268,3 +268,44 @@ func TestScripsExpiryTypeIsTheGeneratedEnumType(t *testing.T) {
 	var _ highopenapi.ExpiryType = highopenapi.ExpiryTypeFutures
 	var _ highopenapi.ExpiryType = highopenapi.ExpiryTypeOptions
 }
+
+func TestScripsOptionChainSendsGreeksOptionsAndDecodesAnalytics(t *testing.T) {
+	ts := highopenapi.StartTestServer(func(w http.ResponseWriter, r *http.Request, _ int) {
+		highopenapi.WriteJSON(w, 200, highopenapi.Envelope("r", map[string]any{
+			"optionChain": []any{map[string]any{
+				"strikePrice": 1410,
+				"call":        map[string]any{"analytics": map[string]any{"delta": 0.5122, "intrinsic": 0}},
+				"put":         map[string]any{},
+			}},
+			"summary": map[string]any{"totalCallOi": 15392500, "totalPutOi": 8237500, "maxPain": 1410},
+			"pricing": map[string]any{
+				"model": "black-scholes", "priceBasis": "ltp", "spot": 1412.3, "expiry": "2026-09-29",
+				"timeToExpiryYears": 0.012, "rate": 0.07, "dividendYield": 0,
+			},
+		}))
+	})
+	defer ts.Close()
+
+	chain, err := clientFor(t, ts, nil).Scrips.OptionChain(context.Background(), highopenapi.OptionChainRequest{
+		TradingSymbol: "RELIANCE-EQ", IncludeGreeks: highopenapi.Ptr(true), Rate: highopenapi.Ptr(float32(0.07)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := ts.Req(0).Body; !strings.Contains(body, `"includeGreeks":true`) || !strings.Contains(body, `"rate":0.07`) {
+		t.Errorf("body = %s", body)
+	}
+	call := chain.OptionChain[0].Call.Analytics
+	if call == nil || call.Delta == nil || *call.Delta != 0.5122 || call.Iv != nil {
+		t.Fatalf("call analytics = %+v", call)
+	}
+	if chain.OptionChain[0].Put.Analytics != nil {
+		t.Errorf("put analytics = %+v, want nil", chain.OptionChain[0].Put.Analytics)
+	}
+	if chain.Summary == nil || chain.Summary.TotalCallOi != 15392500 || chain.Summary.AtmIv != nil {
+		t.Errorf("summary = %+v", chain.Summary)
+	}
+	if chain.Pricing == nil || chain.Pricing.Model != "black-scholes" || chain.Pricing.Expiry.String() != "2026-09-29" {
+		t.Errorf("pricing = %+v", chain.Pricing)
+	}
+}

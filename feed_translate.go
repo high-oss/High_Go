@@ -47,47 +47,32 @@ const (
 	indexNotFound indexLookupResult = iota
 	// indexFound: a clean, single-valued mapping (indexFeedMap).
 	indexFound
-	// indexAmbiguous: the scrip master genuinely shares this scripKey
-	// between two different indices (indexFeedAmbiguous) -- a fact about the
-	// scrip master, not a bad join. Resolving it by picking either candidate
-	// would silently stream a plausible-looking but potentially wrong index
-	// under the caller's key, so it is refused instead.
-	indexAmbiguous
 	// indexAbsent: a key this SDK recognises as an index but the feed has no
 	// counterpart for at all (indexFeedAbsent).
 	indexAbsent
 )
 
 // lookupIndex reports how key relates to the committed index table. entry is
-// only valid when the result is indexFound; candidates only when
-// indexAmbiguous; reason only when indexAbsent.
-func lookupIndex(key string) (result indexLookupResult, entry indexFeedEntry, candidates []string, reason string) {
+// only valid when the result is indexFound, reason only when indexAbsent.
+func lookupIndex(key string) (result indexLookupResult, entry indexFeedEntry, reason string) {
 	if e, found := indexFeedMap[key]; found {
-		return indexFound, e, nil, ""
-	}
-	if c, found := indexFeedAmbiguous[key]; found {
-		return indexAmbiguous, indexFeedEntry{}, c, ""
+		return indexFound, e, ""
 	}
 	if r, found := indexFeedAbsent[key]; found {
-		return indexAbsent, indexFeedEntry{}, nil, r
+		return indexAbsent, indexFeedEntry{}, r
 	}
-	return indexNotFound, indexFeedEntry{}, nil, ""
+	return indexNotFound, indexFeedEntry{}, ""
 }
 
 // translateIndexKey resolves key for SubscribeIndices, UnsubscribeIndices and
 // SnapshotIndices. Only a key in indexFeedMap succeeds. Everything else --
 // including a key this SDK recognises as an index but cannot translate
-// (because the feed has no counterpart, or because it genuinely names more
-// than one index), and a key that is not an index at all -- is a named
+// (because the feed has no counterpart), and a key that is not an index at all -- is a named
 // error, never a silent fallback or a coin-flip pick.
 func translateIndexKey(key string) (translatedFeedKey, error) {
-	switch result, entry, candidates, reason := lookupIndex(key); result {
+	switch result, entry, reason := lookupIndex(key); result {
 	case indexFound:
 		return translatedFeedKey{scripKey: key, feedSegment: entry.feedSegment, feedID: entry.feedSymbol}, nil
-	case indexAmbiguous:
-		return translatedFeedKey{}, fmt.Errorf(
-			"datafeed: %q resolves to more than one index (%s); subscribe using the specific feed symbol you mean, once the ambiguity is resolved upstream",
-			key, strings.Join(candidates, ", "))
 	case indexAbsent:
 		return translatedFeedKey{}, fmt.Errorf("datafeed: index %q has no feed counterpart: %s", key, reason)
 	default:
@@ -107,7 +92,7 @@ func translateIndexKey(key string) (translatedFeedKey, error) {
 // would therefore simply never tick: a silent failure indistinguishable from
 // a dead instrument. See lookupIndex.
 func translateNonIndexKey(key string) (translatedFeedKey, error) {
-	if result, _, _, _ := lookupIndex(key); result != indexNotFound {
+	if result, _, _ := lookupIndex(key); result != indexNotFound {
 		return translatedFeedKey{}, fmt.Errorf(
 			"datafeed: %q is an index; use SubscribeIndices, UnsubscribeIndices or SnapshotIndices instead", key)
 	}
@@ -120,6 +105,10 @@ func translateNonIndexKey(key string) (translatedFeedKey, error) {
 	prefix, id := key[:at+1], key[at+1:]
 	if id == "" {
 		return translatedFeedKey{}, fmt.Errorf("datafeed: %q has no identifier after %q", key, prefix)
+	}
+
+	if strings.ContainsAny(id, "@&| \t\r\n") {
+		return translatedFeedKey{}, fmt.Errorf("datafeed: %q is not a HIGH scrip key (<Exchange>@<Token>)", key)
 	}
 
 	segment, ok := feedSegmentByPrefix[prefix]

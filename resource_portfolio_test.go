@@ -73,6 +73,7 @@ func TestPortfolioFundsReturnsBalances(t *testing.T) {
 			"mtfFunds":              map[string]any{"mtfCash": 0, "mtfFunded": 0, "totalMTFFunding": 0},
 			"charges":               map[string]any{"delayedPaymentCharges": 0, "dpCharges": 0, "totalCharges": 0},
 			"unsettledFutureAmount": 0,
+			"normalMarginUtilised":  30000, "mtfMarginUtilised": 1500,
 		}))
 	})
 	defer ts.Close()
@@ -83,6 +84,9 @@ func TestPortfolioFundsReturnsBalances(t *testing.T) {
 	}
 	if funds.AvailableBalance != 125000.5 {
 		t.Errorf("AvailableBalance = %v", funds.AvailableBalance)
+	}
+	if funds.NormalMarginUtilised != 30000 || funds.MtfMarginUtilised != 1500 {
+		t.Errorf("margin utilised = %v / %v", funds.NormalMarginUtilised, funds.MtfMarginUtilised)
 	}
 }
 

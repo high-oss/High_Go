@@ -14,7 +14,7 @@ import (
 func TestMarketStatusReturnsTheExchangeStatusMap(t *testing.T) {
 	ts := highopenapi.StartTestServer(func(w http.ResponseWriter, r *http.Request, _ int) {
 		highopenapi.WriteJSON(w, 200, highopenapi.Envelope("r", map[string]any{
-			"isHoliday": false, "date": "2026-09-25",
+			"isHoliday": true, "date": "2026-09-26", "ocassion": "Weekend",
 			"exchangeStatus": map[string]any{"NSE": map[string]any{"status": "OPEN", "timeRemainingInSeconds": 1}},
 		}))
 	})
@@ -23,6 +23,9 @@ func TestMarketStatusReturnsTheExchangeStatusMap(t *testing.T) {
 	status, err := clientFor(t, ts, nil).Market.Status(context.Background())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if status.Ocassion == nil || *status.Ocassion != "Weekend" {
+		t.Errorf("Ocassion = %v", status.Ocassion)
 	}
 	nse, ok := status.ExchangeStatus["NSE"]
 	if !ok || nse.Status != "OPEN" {

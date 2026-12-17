@@ -11,21 +11,14 @@ import (
 )
 
 // Decimal is a price, or another value the feed carries with the same care,
-// exactly as the wire sent it.
+// as a decimal string.
 //
-// The wire protocol carries these as decimal strings, not binary floats
-// (datafeed plan, Phase 0: "Values are strings and must be parsed to the
-// language's decimal type, never to a binary float for money" -- ltp
-// "1905.65", not a JSON number). Go's standard library has no
-// arbitrary-precision decimal type, and this package does no arithmetic on
-// these values -- it only carries them from the wire to the caller -- so
-// pulling in a decimal-math dependency would spend the one dependency this
-// SDK is permitted to add (coder/websocket already spends it) on a
-// capability nothing here needs. Decimal is therefore the trimmed wire
-// string itself, under a named type: cheap, exact, and distinct enough from
-// a plain string that it is not mistaken for an identifier like
-// TradingSymbol. A caller who does want float math opts in explicitly with
-// Float64.
+// The datafeed library turns the wire's scaled integers into decimal text at
+// the instrument's own precision, and this package carries that text to the
+// caller unparsed: it does no arithmetic on these values, and Go's standard
+// library has no decimal type. Decimal is a named type so it is not mistaken
+// for an identifier like TradingSymbol. A caller who wants float math opts in
+// with Float64. An empty Decimal means the value was never sent.
 type Decimal string
 
 // Float64 parses the value with strconv.ParseFloat. Nothing in this package
@@ -39,32 +32,64 @@ func (d Decimal) String() string { return string(d) }
 
 // istLocation is a fixed UTC+05:30 offset, not a loaded "Asia/Kolkata" zone:
 // India has no DST, so the offset never changes, and a fixed zone needs no
-// system tzdata (not guaranteed present in a minimal container). The feed's
-// timestamps carry no offset of their own -- they are IST wall-clock -- so
-// this is where that fact is made explicit rather than left implicit by
-// parsing into UTC.
+// system tzdata (not guaranteed present in a minimal container).
 var istLocation = time.FixedZone("IST", 5*3600+30*60)
 
-// parseFeedTime parses raw with layout in istLocation, trimming leading
-// (and trailing) whitespace first -- the vendor sample shows at least one
-// numeric field with a leading space (" 9408.60"), and nothing rules out the
-// same in a timestamp. An empty string after trimming is not an error: the
-// field was simply absent from this delta. A malformed value is reported to
-// the caller rather than silently zeroed.
-func parseFeedTime(layout, raw string) (time.Time, error) {
+// feedTimeLayout is how the datafeed library renders every timestamp. It
+// renders them in the process's local zone (time.Local).
+const feedTimeLayout = "02/01/2006 15:04:05"
+
+// parseFeedTime recovers the instant from the library's local-time text and
+// returns it in IST. An empty string, or an epoch of zero or below (the
+// wire's "not set"), is the zero time and no error. A malformed value is
+// reported to the caller rather than silently zeroed.
+func parseFeedTime(raw string) (time.Time, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return time.Time{}, nil
 	}
-	return time.ParseInLocation(layout, trimmed, istLocation)
+	t, err := time.ParseInLocation(feedTimeLayout, trimmed, time.Local)
+	if err != nil || t.Unix() <= 0 {
+		return time.Time{}, err
+	}
+	return t.In(istLocation), nil
 }
 
-// Layouts for the feed's three different timestamp formats (plan, Phase 0):
-// none carries a timezone offset of its own; all are IST wall-clock.
-const (
-	lastTradedTimeLayout = "02/01/2006 15:04:05"  // ltt: 29/04/2020 15:59:44
-	feedTimeLayout       = "02-Jan-2006 15:04:05" // fdtm and index tvalue: 29-Apr-2020 17:34:36
-)
+// parseReceivedTime reads the library's receive stamp (`rt`, epoch
+// milliseconds).
+func parseReceivedTime(frame rawFrame) (time.Time, bool) {
+	ms, present, err := fieldInt64(frame, "rt")
+	if !present || err != nil || ms <= 0 {
+		return time.Time{}, false
+	}
+	return time.UnixMilli(ms).In(istLocation), true
+}
+
+// liteOnly is the part of a Quote that a lite subscription keeps up to date.
+func (q Quote) liteOnly() Quote {
+	return Quote{
+		ScripKey: q.ScripKey, TradingSymbol: q.TradingSymbol,
+		LastTradedPrice: q.LastTradedPrice, PreviousClose: q.PreviousClose,
+		Change: q.Change, ChangePercent: q.ChangePercent,
+		Multiplier: q.Multiplier, Precision: q.Precision, ReceivedTime: q.ReceivedTime,
+	}
+}
+
+// liteQuoteKeys are the wire keys behind the fields Quote.liteOnly keeps,
+// routing keys included.
+var liteQuoteKeys = map[string]bool{"e": true, "tk": true, "name": true, "rt": true, "ts": true,
+	"ltp": true, "c": true, "cng": true, "nc": true, "mul": true, "prec": true}
+
+// liteFrame drops everything a lite quote subscription does not carry.
+func liteFrame(frame rawFrame) rawFrame {
+	out := make(rawFrame, len(frame))
+	for key, value := range frame {
+		if liteQuoteKeys[key] {
+			out[key] = value
+		}
+	}
+	return out
+}
 
 // rawFrame is one element of a tick array as it arrives on the wire, decoded
 // just far enough to route it: every value stays undecoded so the merge
@@ -129,11 +154,9 @@ func fieldDecimal(frame rawFrame, key string) (Decimal, bool) {
 type DepthLevel struct {
 	Price    Decimal
 	Quantity int64
-	// Orders is the order count at this level. It is only ever populated
-	// from the five-level `dp` feed (bno1..bno5 / sno1..sno5) -- the
-	// one-level top-of-book split out of a quote tick carries no order
-	// count on the wire, so Orders is 0 there. Check Depth.Levels/Source,
-	// not this field, to tell the two apart.
+	// Orders is the order count at this level. It is only populated by the
+	// five-level depth feed; the one-level top-of-book split out of a quote
+	// tick carries no order count, so Orders is 0 there.
 	Orders int64
 }
 
@@ -142,44 +165,43 @@ type DepthSource string
 
 const (
 	// DepthSourceQuote is the one-level top-of-book carried alongside a
-	// FULL-mode quote tick (bp/bq/sp/bs). Depth.Levels is always 1.
+	// full-mode quote tick. Depth.Levels is always 1.
 	DepthSourceQuote DepthSource = "quote"
-	// DepthSourceDepth is the five-level order book (frame `dp`).
-	// Depth.Levels is always 5.
+	// DepthSourceDepth is the five-level order book. Depth.Levels is
+	// always 5.
 	DepthSourceDepth DepthSource = "depth"
 )
 
-// Quote is a market-watch snapshot: the complete, merged state of every
-// quote field HIGH has ever sent for this instrument, keyed by the caller's
-// own scrip key -- never the feed's token. Ticks are deltas; this package
-// owns the merge, so every field here is always current even though a given
-// wire tick may only have touched one of them.
+// Quote is a market-watch snapshot: the complete, merged state of every quote
+// field the feed has sent for this instrument, keyed by the caller's own scrip
+// key. Ticks are deltas and this package owns the merge. A field the feed has
+// not sent is the zero value: an empty Decimal or string, a zero time, a nil
+// pointer, or 0 for the plain int64 fields. A lite subscription supplies only
+// LastTradedPrice, PreviousClose, Change, ChangePercent, Multiplier,
+// Precision, TradingSymbol and the timestamps the server includes.
 type Quote struct {
 	// ScripKey is the HIGH scrip key this snapshot was subscribed with.
 	ScripKey string
-	// TradingSymbol is the feed's own symbol for this instrument (`ts`).
+	// TradingSymbol is the feed's own symbol for this instrument.
 	TradingSymbol      string
 	LastTradedPrice    Decimal
 	LastTradedQuantity int64
-	// LastTradedTime is IST wall-clock (see the Decimal and istLocation
-	// comments for why no conversion to UTC happens here). Zero when never
-	// sent or when the last value failed to parse -- see Extra for the raw
-	// string in that case.
-	LastTradedTime    time.Time
-	Volume            int64
-	Turnover          Decimal
+	// LastTradedTime is in IST.
+	LastTradedTime time.Time
+	// Volume is the day's cumulative traded quantity.
+	Volume   int64
+	Turnover Decimal
+	// AverageTradePrice is the day's volume-weighted average price.
 	AverageTradePrice Decimal
 	Open              Decimal
 	High              Decimal
 	Low               Decimal
-	// PreviousClose is the prior session's close (`c`), not today's.
+	// PreviousClose is the prior session's close, not today's.
 	PreviousClose Decimal
 	YearHigh      Decimal
 	YearLow       Decimal
-	// Change is the absolute move (`cng`) and ChangePercent is the
-	// percentage move (`nc`) -- the reverse of what the vendor's own sample
-	// README claims; the apiDoc's own numbers settle it (feed_test.go pins
-	// this with the worked example from the plan).
+	// Change is the absolute move and ChangePercent the percentage move
+	// against PreviousClose.
 	Change            Decimal
 	ChangePercent     Decimal
 	TotalBuyQuantity  int64
@@ -187,46 +209,79 @@ type Quote struct {
 	OpenInterest      int64
 	LowerCircuitLimit Decimal
 	UpperCircuitLimit Decimal
-	// FeedTime is the exchange update time (`fdtm`), IST wall-clock.
-	FeedTime   time.Time
+	// BestBidPrice, BestBidQuantity, BestAskPrice and BestAskQuantity are the
+	// top of the book. The same values are also delivered on Depths as a
+	// one-level Depth.
+	BestBidPrice    Decimal
+	BestBidQuantity *int64
+	BestAskPrice    Decimal
+	BestAskQuantity *int64
+	// PreviousOpenInterest is the prior session's open interest.
+	PreviousOpenInterest *int64
+	// OpenInterestChange and OpenInterestChangePercent compare OpenInterest
+	// with PreviousOpenInterest.
+	OpenInterestChange        *int64
+	OpenInterestChangePercent Decimal
+	// FeedTime is the exchange update time, in IST.
+	FeedTime time.Time
+	// FeederTime and DDSTime are the stamps of the feed's own two relay
+	// stages, in IST.
+	FeederTime time.Time
+	DDSTime    time.Time
+	// ReceivedTime is when this process decoded the latest tick, in IST. It
+	// is never listed in Changed.
+	ReceivedTime time.Time
+	// Multiplier and Precision are the instrument's price scaling. Prices
+	// here are already scaled; these are informational.
 	Multiplier int64
 	Precision  int64
 
-	// Changed lists the Go field names (this struct's, using these exact
-	// names) this delta actually touched -- never the fields that merely
-	// carried their previous value forward. Sorted for a stable order.
+	// Changed lists the names of this struct's fields that this delta
+	// touched, sorted.
 	Changed []string
-	// Extra carries any wire field this package does not know about (raw,
-	// trimmed strings), so a vendor addition reaches the caller instead of
-	// silently vanishing.
+	// Extra carries any field this package does not know about (as sent,
+	// keyed by the feed's name for it), so a vendor addition reaches the
+	// caller instead of silently vanishing.
 	Extra map[string]string
 }
 
 // Index is a merged index snapshot, keyed by the caller's own scrip key.
+// Absent fields are zero values, as on Quote.
 type Index struct {
 	ScripKey string
-	// IndexName is the feed's own name for this index (`tk`/`ts`).
+	// IndexName is the feed's own name for this index, e.g. "Nifty 50".
 	IndexName     string
+	TradingSymbol string
 	IndexValue    Decimal
 	PreviousClose Decimal
 	Open          Decimal
 	High          Decimal
 	Low           Decimal
+	YearHigh      Decimal
+	YearLow       Decimal
 	Change        Decimal
 	ChangePercent Decimal
-	// FeedTime is IST wall-clock (`tvalue`).
-	FeedTime time.Time
+	// FeedTime is the exchange update time, in IST.
+	FeedTime   time.Time
+	FeederTime time.Time
+	DDSTime    time.Time
+	// ReceivedTime is when this process decoded the latest tick, in IST.
+	ReceivedTime time.Time
+	Multiplier   int64
+	Precision    int64
 
 	Changed []string
 	Extra   map[string]string
 }
 
+// IndexTick is Index under the name the other HIGH SDKs use.
+type IndexTick = Index
+
 // Depth is a merged order-book snapshot, keyed by the caller's own scrip
 // key. Levels and Source together say exactly what this is: a one-level
-// top-of-book split out of a quote tick (Levels 1, Source
-// DepthSourceQuote), or the feed's own five-level book (Levels 5, Source
-// DepthSourceDepth). The two are never mixed into one another -- a one-level
-// book is never padded out to look like a five-level one.
+// top-of-book split out of a quote tick (Levels 1, Source DepthSourceQuote),
+// or the feed's own five-level book (Levels 5, Source DepthSourceDepth). The
+// two are never mixed into one another.
 type Depth struct {
 	ScripKey string
 	Levels   int
@@ -234,8 +289,41 @@ type Depth struct {
 	Bids     []DepthLevel
 	Asks     []DepthLevel
 
+	// The fields below come with the five-level book only.
+	TradingSymbol string
+	FeederTime    time.Time
+	DDSTime       time.Time
+	ReceivedTime  time.Time
+	Multiplier    int64
+	Precision     int64
+
 	Changed []string
 	Extra   map[string]string
+}
+
+// FeedTickKind says which model a FeedTick carries.
+type FeedTickKind string
+
+const (
+	FeedTickQuote FeedTickKind = "quote"
+	FeedTickDepth FeedTickKind = "depth"
+	FeedTickIndex FeedTickKind = "index"
+)
+
+// FeedData is implemented by Quote, Depth and Index (IndexTick).
+type FeedData interface{ feedData() }
+
+func (Quote) feedData() {}
+func (Depth) feedData() {}
+func (Index) feedData() {}
+
+// FeedTick is one update of any kind, delivered on Feed.Ticks. Data holds the
+// Quote, Depth or Index value that Kind names.
+type FeedTick struct {
+	Kind          FeedTickKind
+	ScripKey      string
+	Data          FeedData
+	ChangedFields []string
 }
 
 // quoteFieldSetters maps a wire key to a setter that parses it into q and
@@ -248,52 +336,38 @@ var quoteFieldSetters = map[string]func(q *Quote, frame rawFrame) (string, error
 		}
 		return "", nil
 	},
-	"ltp": decimalSetter(func(q *Quote) *Decimal { return &q.LastTradedPrice }, "ltp", "LastTradedPrice"),
-	"ltq": intSetter(func(q *Quote) *int64 { return &q.LastTradedQuantity }, "ltq", "LastTradedQuantity"),
-	"ltt": func(q *Quote, f rawFrame) (string, error) {
-		v, ok := fieldString(f, "ltt")
-		if !ok {
-			return "", nil
-		}
-		t, err := parseFeedTime(lastTradedTimeLayout, v)
-		if err != nil {
-			q.setExtra("ltt_unparsed", v)
-			return "LastTradedTime", nil
-		}
-		q.LastTradedTime = t
-		return "LastTradedTime", nil
-	},
-	"v":   intSetter(func(q *Quote) *int64 { return &q.Volume }, "v", "Volume"),
-	"to":  decimalSetter(func(q *Quote) *Decimal { return &q.Turnover }, "to", "Turnover"),
-	"ap":  decimalSetter(func(q *Quote) *Decimal { return &q.AverageTradePrice }, "ap", "AverageTradePrice"),
-	"op":  decimalSetter(func(q *Quote) *Decimal { return &q.Open }, "op", "Open"),
-	"h":   decimalSetter(func(q *Quote) *Decimal { return &q.High }, "h", "High"),
-	"lo":  decimalSetter(func(q *Quote) *Decimal { return &q.Low }, "lo", "Low"),
-	"c":   decimalSetter(func(q *Quote) *Decimal { return &q.PreviousClose }, "c", "PreviousClose"),
-	"yh":  decimalSetter(func(q *Quote) *Decimal { return &q.YearHigh }, "yh", "YearHigh"),
-	"yl":  decimalSetter(func(q *Quote) *Decimal { return &q.YearLow }, "yl", "YearLow"),
-	"cng": decimalSetter(func(q *Quote) *Decimal { return &q.Change }, "cng", "Change"),
-	"nc":  decimalSetter(func(q *Quote) *Decimal { return &q.ChangePercent }, "nc", "ChangePercent"),
-	"tbq": intSetter(func(q *Quote) *int64 { return &q.TotalBuyQuantity }, "tbq", "TotalBuyQuantity"),
-	"tsq": intSetter(func(q *Quote) *int64 { return &q.TotalSellQuantity }, "tsq", "TotalSellQuantity"),
-	"oi":  intSetter(func(q *Quote) *int64 { return &q.OpenInterest }, "oi", "OpenInterest"),
-	"lcl": decimalSetter(func(q *Quote) *Decimal { return &q.LowerCircuitLimit }, "lcl", "LowerCircuitLimit"),
-	"ucl": decimalSetter(func(q *Quote) *Decimal { return &q.UpperCircuitLimit }, "ucl", "UpperCircuitLimit"),
-	"fdtm": func(q *Quote, f rawFrame) (string, error) {
-		v, ok := fieldString(f, "fdtm")
-		if !ok {
-			return "", nil
-		}
-		t, err := parseFeedTime(feedTimeLayout, v)
-		if err != nil {
-			q.setExtra("fdtm_unparsed", v)
-			return "FeedTime", nil
-		}
-		q.FeedTime = t
-		return "FeedTime", nil
-	},
-	"mul":  intSetter(func(q *Quote) *int64 { return &q.Multiplier }, "mul", "Multiplier"),
-	"prec": intSetter(func(q *Quote) *int64 { return &q.Precision }, "prec", "Precision"),
+	"ltp":  decimalSetter(func(q *Quote) *Decimal { return &q.LastTradedPrice }, "ltp", "LastTradedPrice"),
+	"ltq":  intSetter(func(q *Quote) *int64 { return &q.LastTradedQuantity }, "ltq", "LastTradedQuantity"),
+	"ltt":  timeSetter(func(q *Quote) *time.Time { return &q.LastTradedTime }, "ltt", "LastTradedTime"),
+	"v":    intSetter(func(q *Quote) *int64 { return &q.Volume }, "v", "Volume"),
+	"to":   decimalSetter(func(q *Quote) *Decimal { return &q.Turnover }, "to", "Turnover"),
+	"ap":   decimalSetter(func(q *Quote) *Decimal { return &q.AverageTradePrice }, "ap", "AverageTradePrice"),
+	"op":   decimalSetter(func(q *Quote) *Decimal { return &q.Open }, "op", "Open"),
+	"h":    decimalSetter(func(q *Quote) *Decimal { return &q.High }, "h", "High"),
+	"lo":   decimalSetter(func(q *Quote) *Decimal { return &q.Low }, "lo", "Low"),
+	"c":    decimalSetter(func(q *Quote) *Decimal { return &q.PreviousClose }, "c", "PreviousClose"),
+	"yh":   decimalSetter(func(q *Quote) *Decimal { return &q.YearHigh }, "yh", "YearHigh"),
+	"yl":   decimalSetter(func(q *Quote) *Decimal { return &q.YearLow }, "yl", "YearLow"),
+	"cng":  decimalSetter(func(q *Quote) *Decimal { return &q.Change }, "cng", "Change"),
+	"nc":   decimalSetter(func(q *Quote) *Decimal { return &q.ChangePercent }, "nc", "ChangePercent"),
+	"tbq":  intSetter(func(q *Quote) *int64 { return &q.TotalBuyQuantity }, "tbq", "TotalBuyQuantity"),
+	"tsq":  intSetter(func(q *Quote) *int64 { return &q.TotalSellQuantity }, "tsq", "TotalSellQuantity"),
+	"oi":   intSetter(func(q *Quote) *int64 { return &q.OpenInterest }, "oi", "OpenInterest"),
+	"lcl":  decimalSetter(func(q *Quote) *Decimal { return &q.LowerCircuitLimit }, "lcl", "LowerCircuitLimit"),
+	"ucl":  decimalSetter(func(q *Quote) *Decimal { return &q.UpperCircuitLimit }, "ucl", "UpperCircuitLimit"),
+	"fdtm": timeSetter(func(q *Quote) *time.Time { return &q.FeedTime }, "fdtm", "FeedTime"),
+	"ftm0": timeSetter(func(q *Quote) *time.Time { return &q.FeederTime }, "ftm0", "FeederTime"),
+	"dtm1": timeSetter(func(q *Quote) *time.Time { return &q.DDSTime }, "dtm1", "DDSTime"),
+
+	"bp":    decimalSetter(func(q *Quote) *Decimal { return &q.BestBidPrice }, "bp", "BestBidPrice"),
+	"bq":    optionalIntSetter(func(q *Quote) **int64 { return &q.BestBidQuantity }, "bq", "BestBidQuantity"),
+	"sp":    decimalSetter(func(q *Quote) *Decimal { return &q.BestAskPrice }, "sp", "BestAskPrice"),
+	"bs":    optionalIntSetter(func(q *Quote) **int64 { return &q.BestAskQuantity }, "bs", "BestAskQuantity"),
+	"poi":   optionalIntSetter(func(q *Quote) **int64 { return &q.PreviousOpenInterest }, "poi", "PreviousOpenInterest"),
+	"oicng": optionalIntSetter(func(q *Quote) **int64 { return &q.OpenInterestChange }, "oicng", "OpenInterestChange"),
+	"oinc":  decimalSetter(func(q *Quote) *Decimal { return &q.OpenInterestChangePercent }, "oinc", "OpenInterestChangePercent"),
+	"mul":   intSetter(func(q *Quote) *int64 { return &q.Multiplier }, "mul", "Multiplier"),
+	"prec":  intSetter(func(q *Quote) *int64 { return &q.Precision }, "prec", "Precision"),
 }
 
 func (q *Quote) setExtra(key, value string) {
@@ -303,10 +377,34 @@ func (q *Quote) setExtra(key, value string) {
 	q.Extra[key] = value
 }
 
-// topOfBookKeys are the fields a FULL-mode quote tick carries alongside the
-// quote fields above, split out into a separate Depth event rather than
-// folded into Quote (datafeed plan, "one frame, two events").
-var topOfBookKeys = []string{"bp", "bq", "sp", "bs"}
+func timeSetter(field func(*Quote) *time.Time, wireKey, goName string) func(*Quote, rawFrame) (string, error) {
+	return func(q *Quote, f rawFrame) (string, error) {
+		v, ok := fieldString(f, wireKey)
+		if !ok {
+			return "", nil
+		}
+		t, err := parseFeedTime(v)
+		if err != nil {
+			q.setExtra(wireKey+"_unparsed", v)
+			return goName, nil
+		}
+		*field(q) = t
+		return goName, nil
+	}
+}
+
+// optionalIntSetter stores a fresh pointer each time, so copies of a Quote
+// handed to the caller never change underneath them.
+func optionalIntSetter(field func(*Quote) **int64, wireKey, goName string) func(*Quote, rawFrame) (string, error) {
+	return func(q *Quote, f rawFrame) (string, error) {
+		v, present, err := fieldInt64(f, wireKey)
+		if !present || err != nil {
+			return "", nil
+		}
+		*field(q) = &v
+		return goName, nil
+	}
+}
 
 func decimalSetter(field func(*Quote) *Decimal, wireKey, goName string) func(*Quote, rawFrame) (string, error) {
 	return func(q *Quote, f rawFrame) (string, error) {
@@ -332,17 +430,14 @@ func intSetter(field func(*Quote) *int64, wireKey, goName string) func(*Quote, r
 	}
 }
 
-// knownQuoteWireKeys is quoteFieldSetters' key set plus the top-of-book and
-// routing/identity keys, so mergeQuote can tell a genuinely unknown field
-// (destined for Extra) from one it deliberately handles elsewhere.
+// knownQuoteWireKeys is quoteFieldSetters' key set plus the routing and
+// receive-stamp keys, so mergeQuote can tell a genuinely unknown field
+// (destined for Extra) from one it handles elsewhere.
 var knownQuoteWireKeys = buildKnownQuoteKeys()
 
 func buildKnownQuoteKeys() map[string]bool {
-	out := map[string]bool{"e": true, "tk": true, "name": true}
+	out := map[string]bool{"e": true, "tk": true, "name": true, "rt": true}
 	for k := range quoteFieldSetters {
-		out[k] = true
-	}
-	for _, k := range topOfBookKeys {
 		out[k] = true
 	}
 	return out
@@ -354,6 +449,9 @@ func buildKnownQuoteKeys() map[string]bool {
 // this is the merge the plan requires so a caller never sees nulls for
 // fields that simply did not move this time.
 func mergeQuote(state *Quote, frame rawFrame) []string {
+	if t, ok := parseReceivedTime(frame); ok {
+		state.ReceivedTime = t
+	}
 	var changed []string
 	for _, setter := range quoteFieldSetters {
 		name, err := setter(state, frame)
@@ -372,7 +470,7 @@ func mergeQuote(state *Quote, frame rawFrame) []string {
 	return changed
 }
 
-// mergeTopOfBook applies the four top-of-book fields a FULL quote tick
+// mergeTopOfBook applies the four top-of-book fields a full-mode quote tick
 // carries onto a persisted one-level bid/ask pair, returning the sorted
 // field names changed. Field names here match DepthLevel's own field names,
 // prefixed Bid/Ask, so a caller reading Changed does not need to know the
@@ -455,75 +553,130 @@ func depthFieldName(side string, level int, field string) string {
 	return side + strconv.Itoa(level) + field
 }
 
-// indexFieldSetters mirrors quoteFieldSetters for the `if` frame.
-var indexKnownWireKeys = map[string]bool{
-	"e": true, "tk": true, "name": true, "ts": true, "iv": true, "ic": true,
-	"openingprice": true, "highprice": true, "lowprice": true, "cng": true,
-	"nc": true, "tvalue": true,
-}
-
-// mergeIndex applies one `if` delta onto the persisted index state,
-// returning the sorted Go field names changed. tk *is* the index's name on
-// this frame (plan, Phase 0), so it is folded into IndexName exactly like
-// ts, not treated as an opaque identifier the way it is for a non-index
-// scrip.
-func mergeIndex(state *Index, frame rawFrame) []string {
+// mergeDepthInfo applies the non-ladder fields of a depth delta, returning
+// the names changed, unknown fields included.
+func mergeDepthInfo(state *Depth, frame rawFrame) []string {
 	var changed []string
-	if v, ok := fieldString(frame, "ts"); ok {
-		state.IndexName = strings.TrimSpace(v)
-		changed = append(changed, "IndexName")
-	} else if v, ok := fieldString(frame, "tk"); ok {
-		state.IndexName = strings.TrimSpace(v)
-		changed = append(changed, "IndexName")
+	if t, ok := parseReceivedTime(frame); ok {
+		state.ReceivedTime = t
 	}
-	if v, ok := fieldDecimal(frame, "iv"); ok {
-		state.IndexValue = v
-		changed = append(changed, "IndexValue")
-	}
-	if v, ok := fieldDecimal(frame, "ic"); ok {
-		state.PreviousClose = v
-		changed = append(changed, "PreviousClose")
-	}
-	if v, ok := fieldDecimal(frame, "openingprice"); ok {
-		state.Open = v
-		changed = append(changed, "Open")
-	}
-	if v, ok := fieldDecimal(frame, "highprice"); ok {
-		state.High = v
-		changed = append(changed, "High")
-	}
-	if v, ok := fieldDecimal(frame, "lowprice"); ok {
-		state.Low = v
-		changed = append(changed, "Low")
-	}
-	if v, ok := fieldDecimal(frame, "cng"); ok {
-		state.Change = v
-		changed = append(changed, "Change")
-	}
-	if v, ok := fieldDecimal(frame, "nc"); ok {
-		state.ChangePercent = v
-		changed = append(changed, "ChangePercent")
-	}
-	if v, ok := fieldString(frame, "tvalue"); ok {
-		if t, err := parseFeedTime(feedTimeLayout, v); err == nil {
-			state.FeedTime = t
-		} else {
+	for wireKey, raw := range frame {
+		var name string
+		switch wireKey {
+		case "e", "tk", "name", "rt":
+			continue
+		case "ts":
+			state.TradingSymbol, name = strings.TrimSpace(rawJSONText(raw)), "TradingSymbol"
+		case "ftm0":
+			state.FeederTime, name = mergeTime(state.FeederTime, rawJSONText(raw)), "FeederTime"
+		case "dtm1":
+			state.DDSTime, name = mergeTime(state.DDSTime, rawJSONText(raw)), "DDSTime"
+		case "mul":
+			if v, _, err := fieldInt64(frame, wireKey); err == nil {
+				state.Multiplier, name = v, "Multiplier"
+			}
+		case "prec":
+			if v, _, err := fieldInt64(frame, wireKey); err == nil {
+				state.Precision, name = v, "Precision"
+			}
+		default:
+			if depthLadderKeys[wireKey] {
+				continue
+			}
 			if state.Extra == nil {
 				state.Extra = map[string]string{}
 			}
-			state.Extra["tvalue_unparsed"] = v
+			state.Extra[wireKey], name = rawJSONText(raw), wireKey
 		}
-		changed = append(changed, "FeedTime")
+		if name != "" {
+			changed = append(changed, name)
+		}
+	}
+	return changed
+}
+
+var depthLadderKeys = buildDepthLadderKeys()
+
+func buildDepthLadderKeys() map[string]bool {
+	out := map[string]bool{}
+	for _, suf := range depthLevelSuffixes {
+		out["bp"+suf.priceQty], out["bq"+suf.priceQty], out["bno"+suf.order] = true, true, true
+		out["sp"+suf.priceQty], out["bs"+suf.priceQty], out["sno"+suf.order] = true, true, true
+	}
+	return out
+}
+
+// mergeTime keeps the previous value when raw does not parse.
+func mergeTime(previous time.Time, raw string) time.Time {
+	t, err := parseFeedTime(raw)
+	if err != nil {
+		return previous
+	}
+	return t
+}
+
+// mergeIndex applies one index delta onto the persisted index state,
+// returning the sorted Go field names changed. `tk` is the index's name on
+// this frame. The library's own names are camelCase (openingPrice), so keys
+// are matched without regard to case.
+func mergeIndex(state *Index, frame rawFrame) []string {
+	var changed []string
+	if t, ok := parseReceivedTime(frame); ok {
+		state.ReceivedTime = t
+	}
+	if v, ok := fieldString(frame, "tk"); ok {
+		state.IndexName = strings.TrimSpace(v)
+		changed = append(changed, "IndexName")
 	}
 	for wireKey, raw := range frame {
-		if indexKnownWireKeys[wireKey] {
+		text := strings.TrimSpace(rawJSONText(raw))
+		var name string
+		switch strings.ToLower(wireKey) {
+		case "e", "tk", "name", "rt":
 			continue
+		case "ts":
+			state.TradingSymbol, name = text, "TradingSymbol"
+		case "iv":
+			state.IndexValue, name = Decimal(text), "IndexValue"
+		case "ic":
+			state.PreviousClose, name = Decimal(text), "PreviousClose"
+		case "openingprice":
+			state.Open, name = Decimal(text), "Open"
+		case "highprice":
+			state.High, name = Decimal(text), "High"
+		case "lowprice":
+			state.Low, name = Decimal(text), "Low"
+		case "yh":
+			state.YearHigh, name = Decimal(text), "YearHigh"
+		case "yl":
+			state.YearLow, name = Decimal(text), "YearLow"
+		case "cng":
+			state.Change, name = Decimal(text), "Change"
+		case "nc":
+			state.ChangePercent, name = Decimal(text), "ChangePercent"
+		case "tvalue":
+			state.FeedTime, name = mergeTime(state.FeedTime, text), "FeedTime"
+		case "ftm0":
+			state.FeederTime, name = mergeTime(state.FeederTime, text), "FeederTime"
+		case "dtm1":
+			state.DDSTime, name = mergeTime(state.DDSTime, text), "DDSTime"
+		case "mul":
+			if v, _, err := fieldInt64(frame, wireKey); err == nil {
+				state.Multiplier, name = v, "Multiplier"
+			}
+		case "prec":
+			if v, _, err := fieldInt64(frame, wireKey); err == nil {
+				state.Precision, name = v, "Precision"
+			}
+		default:
+			if state.Extra == nil {
+				state.Extra = map[string]string{}
+			}
+			state.Extra[wireKey], name = rawJSONText(raw), wireKey
 		}
-		if state.Extra == nil {
-			state.Extra = map[string]string{}
+		if name != "" {
+			changed = append(changed, name)
 		}
-		state.Extra[wireKey] = rawJSONText(raw)
-		changed = append(changed, wireKey)
 	}
 	sortUnique(changed)
 	return changed

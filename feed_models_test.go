@@ -6,6 +6,7 @@ package highopenapi
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func rawFrameFrom(t *testing.T, obj map[string]any) rawFrame {
@@ -104,19 +105,26 @@ func TestMergeQuotePreservesUnknownFields(t *testing.T) {
 	}
 }
 
-// bp/bq/sp/bs (top-of-book) must never appear on Quote -- they are split out
-// into a separate Depth event.
-func TestMergeQuoteDoesNotAbsorbTopOfBook(t *testing.T) {
+// The top of the book is on Quote, and is also split out into a one-level
+// Depth. Changed uses each model's own field names, never the wire's.
+func TestMergeQuoteCarriesTopOfBook(t *testing.T) {
 	frame := rawFrameFrom(t, map[string]any{
 		"e": "nse_cm", "tk": "2885", "name": "sf",
 		"ltp": "100.00", "bp": "99.95", "bq": "10", "sp": "100.05", "bs": "20",
+		"oi": "120", "poi": "100", "oicng": "20", "oinc": "20.00",
 	})
 	q := &Quote{}
 	changed := mergeQuote(q, frame)
-	for _, wire := range []string{"bp", "bq", "sp", "bs"} {
+	for _, wire := range []string{"bp", "bq", "sp", "bs", "poi"} {
 		if containsExact(changed, wire) {
-			t.Errorf("changed = %v, must not include top-of-book field %q", changed, wire)
+			t.Errorf("changed = %v, must not include wire name %q", changed, wire)
 		}
+	}
+	if q.BestBidPrice != "99.95" || *q.BestBidQuantity != 10 || q.BestAskPrice != "100.05" || *q.BestAskQuantity != 20 {
+		t.Errorf("quote = %+v", q)
+	}
+	if *q.PreviousOpenInterest != 100 || *q.OpenInterestChange != 20 || q.OpenInterestChangePercent != "20.00" {
+		t.Errorf("open interest = %+v", q)
 	}
 
 	var bid, ask DepthLevel
@@ -203,8 +211,8 @@ func TestMergeIndex(t *testing.T) {
 	frame := rawFrameFrom(t, map[string]any{
 		"e": "nse_cm", "tk": "Nifty 50", "name": "if",
 		"ts": "Nifty 50", "iv": "19500.25", "ic": "19480.10",
-		"openingprice": " 19408.60", "highprice": "19510.00", "lowprice": "19400.00",
-		"cng": "20.15", "nc": "0.10", "tvalue": "29-Apr-2020 14:34:36",
+		"openingPrice": " 19408.60", "highPrice": "19510.00", "lowPrice": "19400.00",
+		"cng": "20.15", "nc": "0.10", "tvalue": time.Date(2020, 4, 29, 9, 4, 36, 0, time.UTC).In(time.Local).Format(feedTimeLayout),
 	})
 	idx := &Index{}
 	changed := mergeIndex(idx, frame)
@@ -226,32 +234,29 @@ func TestMergeIndex(t *testing.T) {
 	}
 }
 
-func TestParseFeedTimeLayouts(t *testing.T) {
-	ltt, err := parseFeedTime(lastTradedTimeLayout, "29/04/2020 15:59:44")
+// The library renders timestamps in time.Local; they must come back as the
+// same instant in IST whatever the process's zone is.
+func TestParseFeedTime(t *testing.T) {
+	instant := time.Date(2020, 4, 29, 10, 29, 44, 0, time.UTC)
+	got, err := parseFeedTime(instant.In(time.Local).Format(feedTimeLayout))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ltt.Day() != 29 || ltt.Month().String() != "April" || ltt.Hour() != 15 {
-		t.Errorf("ltt = %v", ltt)
-	}
-
-	fdtm, err := parseFeedTime(feedTimeLayout, "29-Apr-2020 17:34:36")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fdtm.Day() != 29 || fdtm.Hour() != 17 {
-		t.Errorf("fdtm = %v", fdtm)
+	if !got.Equal(instant) || got.Hour() != 15 || got.Minute() != 59 {
+		t.Errorf("parseFeedTime = %v, want 15:59:44 IST", got)
 	}
 
 	// A malformed value is reported, not silently zeroed.
-	if _, err := parseFeedTime(lastTradedTimeLayout, "not-a-date"); err == nil {
+	if _, err := parseFeedTime("not-a-date"); err == nil {
 		t.Error("expected a parse error")
 	}
 
-	// An absent field (empty string) is not an error.
-	zero, err := parseFeedTime(lastTradedTimeLayout, "")
-	if err != nil || !zero.IsZero() {
-		t.Errorf("parseFeedTime(\"\") = %v, %v; want zero time, nil error", zero, err)
+	// An absent field, and the wire's epoch zero, are the zero time.
+	for _, raw := range []string{"", time.Unix(0, 0).Format(feedTimeLayout)} {
+		zero, err := parseFeedTime(raw)
+		if err != nil || !zero.IsZero() {
+			t.Errorf("parseFeedTime(%q) = %v, %v; want zero time, nil error", raw, zero, err)
+		}
 	}
 }
 

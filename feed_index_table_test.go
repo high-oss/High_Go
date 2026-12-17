@@ -10,10 +10,7 @@ import (
 	"testing"
 )
 
-// sourceIndexFile mirrors index-feed-map.json's shape: an "indices" array of
-// unambiguous rows, and an "ambiguous" array of scripKeys the scrip master
-// genuinely shares between two different indices (one token, two index
-// names -- a fact about the scrip master, not a bad join).
+// sourceIndexFile mirrors the "indices" array of index-feed-map.json.
 type sourceIndexFile struct {
 	Indices []struct {
 		ScripKey    string `json:"scripKey"`
@@ -21,21 +18,16 @@ type sourceIndexFile struct {
 		FeedSymbol  string `json:"feedSymbol"`
 		Name        string `json:"name"`
 	} `json:"indices"`
-	Ambiguous []struct {
-		ScripKey   string   `json:"scripKey"`
-		Candidates []string `json:"candidates"`
-	} `json:"ambiguous"`
 }
 
 // deliberatelyAbsentIndexKeys are the four index rows with no feed
 // counterpart at all (datafeed plan, Phase 1 table) -- present in neither of
 // index-feed-map.json's arrays, so they cannot be rebuilt from it; this test
 // only checks that feed_index_table.go's indexFeedAbsent still carries all
-// four, same as it checks indexFeedAmbiguous against the source.
+// four.
 var deliberatelyAbsentIndexKeys = []string{"NSE@26016", "BSE@19058", "BSE@19081", "BSE@19018"}
 
-// TestIndexTableMatchesSource rebuilds indexFeedMap and indexFeedAmbiguous
-// from the committed copy of index-feed-map.json -- independently of
+// TestIndexTableMatchesSource rebuilds indexFeedMap from the committed copy of index-feed-map.json -- independently of
 // feed_index_table.go, which was generated from the same source once and
 // committed (datafeed plan, Phase 1: "each SDK ships a test that rebuilds
 // the join from the committed source and asserts the generated table still
@@ -51,13 +43,9 @@ func TestIndexTableMatchesSource(t *testing.T) {
 	if err := json.Unmarshal(data, &src); err != nil {
 		t.Fatal(err)
 	}
-	if len(src.Indices) != 81 {
-		t.Fatalf("source has %d unambiguous indices, want 81", len(src.Indices))
+	if len(src.Indices) != 88 {
+		t.Fatalf("source has %d indices, want 88", len(src.Indices))
 	}
-	if len(src.Ambiguous) != 6 {
-		t.Fatalf("source has %d ambiguous entries, want 6", len(src.Ambiguous))
-	}
-
 	wantMap := map[string]indexFeedEntry{}
 	for _, r := range src.Indices {
 		wantMap[r.ScripKey] = indexFeedEntry{feedSegment: r.FeedSegment, feedSymbol: r.FeedSymbol, name: r.Name}
@@ -68,36 +56,9 @@ func TestIndexTableMatchesSource(t *testing.T) {
 			len(indexFeedMap), len(wantMap))
 	}
 
-	wantAmbiguous := map[string][]string{}
-	for _, r := range src.Ambiguous {
-		wantAmbiguous[r.ScripKey] = r.Candidates
-	}
-	if len(indexFeedAmbiguous) != len(wantAmbiguous) {
-		t.Errorf("indexFeedAmbiguous has %d entries, want %d", len(indexFeedAmbiguous), len(wantAmbiguous))
-	}
-	for key, wantCandidates := range wantAmbiguous {
-		got, ok := indexFeedAmbiguous[key]
-		if !ok {
-			t.Errorf("indexFeedAmbiguous is missing %q, found ambiguous in the source", key)
-			continue
-		}
-		if !sameStringSlice(got, wantCandidates) {
-			t.Errorf("indexFeedAmbiguous[%q] = %v, want %v", key, got, wantCandidates)
-		}
-	}
-
-	// A key must never appear in more than one of the three tables.
 	for key := range indexFeedMap {
-		if _, ok := indexFeedAmbiguous[key]; ok {
-			t.Errorf("%q is in both indexFeedMap and indexFeedAmbiguous", key)
-		}
 		if _, ok := indexFeedAbsent[key]; ok {
 			t.Errorf("%q is in both indexFeedMap and indexFeedAbsent", key)
-		}
-	}
-	for key := range indexFeedAmbiguous {
-		if _, ok := indexFeedAbsent[key]; ok {
-			t.Errorf("%q is in both indexFeedAmbiguous and indexFeedAbsent", key)
 		}
 	}
 

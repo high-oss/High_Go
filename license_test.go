@@ -26,7 +26,8 @@ func TestLicenseHeaders(t *testing.T) {
 		}
 		if d.IsDir() {
 			base := d.Name()
-			if base == "generated" || base == ".git" {
+			// internal/hsgolib is third-party code (THIRD-PARTY-NOTICES.md).
+			if base == "generated" || base == "hsgolib" || base == ".git" {
 				return filepath.SkipDir
 			}
 			return nil

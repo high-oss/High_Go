@@ -26,9 +26,9 @@ const (
 	feedKindIndex
 )
 
-// wirePrefix is the frame-type prefix this kind's requests use: "mw" market
-// watch, "dp" depth, "if" indices (datafeed plan). Suffixed "s" to
-// subscribe, "u" to unsubscribe, "sp" to snapshot.
+// wirePrefix is the request-type prefix this kind's requests use: "mw" market
+// watch, "dp" depth, "if" indices. Suffixed "s" to subscribe, "u" to
+// unsubscribe, "sp" to snapshot.
 func (k feedKind) wirePrefix() string {
 	switch k {
 	case feedKindQuote:
@@ -39,6 +39,18 @@ func (k feedKind) wirePrefix() string {
 		return "if"
 	default:
 		return ""
+	}
+}
+
+// tickName is the `name` this kind's ticks carry.
+func (k feedKind) tickName() string {
+	switch k {
+	case feedKindQuote:
+		return tickFrameQuote
+	case feedKindDepth:
+		return tickFrameDepth
+	default:
+		return tickFrameIndex
 	}
 }
 
@@ -64,50 +76,23 @@ const (
 	tickFrameIndex = "if"
 )
 
-// authRequest is the frame that must be sent first, and the only thing sent
-// before its acknowledgement arrives. mode is deliberately never a field
-// here -- it is filled in server-side from the caller's data plan (plan,
-// Phase 0: "`mode` follows the data plan"), so this SDK cannot claim a tier
-// it does not hold.
-type authRequest struct {
-	Type      string `json:"type"`
-	SessionID string `json:"sessionid"`
-}
-
-func newAuthRequest(accessToken string) authRequest {
-	return authRequest{Type: "cn", SessionID: accessToken}
-}
-
-// authAck is the `cn` response: a bare JSON object (not an array, unlike
-// every other ack), carrying the two limits on success or stCode/msg on
-// failure.
-type authAck struct {
-	Stat            string `json:"stat"`
-	Type            string `json:"type"`
-	Msg             string `json:"msg"`
-	StCode          int    `json:"stCode"`
-	MaxScripPerConn int    `json:"maxScripPerConn"`
-	MaxScripPerReq  int    `json:"maxScripPerReq"`
-	SType           string `json:"sType"`
-}
-
-func (a authAck) ok() bool { return a.Stat == "Ok" }
-
-// subRequest is one subscribe/unsubscribe/snapshot request. Scrips is
-// "&"-joined per the plan; ChannelNum is fixed at 1 -- this SDK does not
-// expose channel pause/resume/full/lite, so one channel per Feed is enough.
+// subRequest is one subscribe/unsubscribe/snapshot request in the JSON form
+// the datafeed library takes. Scrips is "&"-joined.
 type subRequest struct {
-	Type       string `json:"type"`
-	Scrips     string `json:"scrips"`
-	ChannelNum int    `json:"channelnum"`
+	Type       string      `json:"type"`
+	Scrips     string      `json:"scrips"`
+	ChannelNum FeedChannel `json:"channelnum,omitempty"`
 }
 
-func newSubRequest(kind feedKind, suffix string, scrips []string) subRequest {
-	return subRequest{Type: kind.wirePrefix() + suffix, Scrips: strings.Join(scrips, "&"), ChannelNum: feedChannelNum}
+func newSubRequest(kind feedKind, suffix string, channel FeedChannel, scrips []string) subRequest {
+	return subRequest{Type: kind.wirePrefix() + suffix, Scrips: strings.Join(scrips, "&"), ChannelNum: channel}
 }
 
-// feedChannelNum is the one channel every request uses.
-const feedChannelNum = 1
+// channelModeRequest switches channels to full mode.
+type channelModeRequest struct {
+	Type        string        `json:"type"`
+	ChannelNums []FeedChannel `json:"channelnums"`
+}
 
 // FeedAuthErrorKind names the cases of a NotOk auth acknowledgement a caller
 // can act on distinctly (datafeed plan, Phase 0).
@@ -187,11 +172,10 @@ func classifyFeedAuthError(stCode int, msg string) *FeedAuthError {
 	return &FeedAuthError{StCode: stCode, Msg: msg, Kind: kind}
 }
 
-// FeedLimitError is returned when a subscription would exceed a limit the
-// auth ack declared -- maxScripPerConn (the whole connection) or a request
-// this SDK would otherwise have had to split further than is sensible. It
-// is never sent to the server; the SDK refuses locally instead of letting
-// the server drop the connection over it (plan, Phase 0).
+// FeedLimitError is returned when a call would take the connection over its
+// limit of unique scrip keys: 2000, or the server's own if that is lower.
+// Nothing of the call is sent. It is also delivered on Errors() if a reconnect
+// declares a lower limit than is already subscribed.
 type FeedLimitError struct {
 	Limit     string // "maxScripPerConn"
 	Max       int
@@ -200,15 +184,6 @@ type FeedLimitError struct {
 
 func (e *FeedLimitError) Error() string {
 	return fmt.Sprintf("datafeed: %s is %d; this subscription would need %d", e.Limit, e.Max, e.Requested)
-}
-
-// decodeAck parses a `cn`-style bare-object acknowledgement.
-func decodeAck(data []byte) (authAck, error) {
-	var ack authAck
-	if err := json.Unmarshal(data, &ack); err != nil {
-		return authAck{}, fmt.Errorf("datafeed: could not parse the auth acknowledgement: %w", err)
-	}
-	return ack, nil
 }
 
 // splitFrames decodes one inbound message into its individual tick/ack
@@ -245,14 +220,23 @@ func frameIsAck(f rawFrame) bool {
 	return ok
 }
 
-// frameInstrumentKey is the "<e>|<tk>" identifier a tick names itself by --
-// the same shape as translatedFeedKey.wireScrip(), so the Feed's
-// subscription reverse-index can be keyed identically for both directions.
-func frameInstrumentKey(f rawFrame) (string, bool) {
+func frameIsConnectionAck(f rawFrame) bool {
+	typ, _ := fieldString(f, "type")
+	return frameIsAck(f) && (typ == "cn" || typ == "recn")
+}
+
+// frameTopic is the lower-cased "<name>|<e>|<tk>" a tick names itself by, the
+// key the Feed's subscriptions are filed under.
+func frameTopic(f rawFrame) (string, bool) {
 	e, okE := fieldString(f, "e")
 	tk, okTk := fieldString(f, "tk")
-	if !okE || !okTk {
+	name := frameName(f)
+	if !okE || !okTk || name == "" {
 		return "", false
 	}
-	return strings.TrimSpace(e) + "|" + strings.TrimSpace(tk), true
+	return topicKey(name, strings.TrimSpace(e)+"|"+strings.TrimSpace(tk)), true
+}
+
+func topicKey(name, wireScrip string) string {
+	return strings.ToLower(name + "|" + wireScrip)
 }

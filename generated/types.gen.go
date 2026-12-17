@@ -11,6 +11,24 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for DataPlanPlanCode.
+const (
+	DATAANNUAL  DataPlanPlanCode = "DATA_ANNUAL"
+	DATAMONTHLY DataPlanPlanCode = "DATA_MONTHLY"
+)
+
+// Valid indicates whether the value is a known member of the DataPlanPlanCode enum.
+func (e DataPlanPlanCode) Valid() bool {
+	switch e {
+	case DATAANNUAL:
+		return true
+	case DATAMONTHLY:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExpiryType.
 const (
 	M ExpiryType = "M"
@@ -302,6 +320,66 @@ func (e PositionRiskOrderResultLeg) Valid() bool {
 	case PositionRiskOrderResultLegSTOPLOSS:
 		return true
 	case PositionRiskOrderResultLegTARGET:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TechnicalsTimeframe.
+const (
+	TechnicalsTimeframeD   TechnicalsTimeframe = "D"
+	TechnicalsTimeframeN1  TechnicalsTimeframe = "1"
+	TechnicalsTimeframeN15 TechnicalsTimeframe = "15"
+	TechnicalsTimeframeN5  TechnicalsTimeframe = "5"
+)
+
+// Valid indicates whether the value is a known member of the TechnicalsTimeframe enum.
+func (e TechnicalsTimeframe) Valid() bool {
+	switch e {
+	case TechnicalsTimeframeD:
+		return true
+	case TechnicalsTimeframeN1:
+		return true
+	case TechnicalsTimeframeN15:
+		return true
+	case TechnicalsTimeframeN5:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TechnicalsResultExchange.
+const (
+	TechnicalsResultExchangeBSE TechnicalsResultExchange = "BSE"
+	TechnicalsResultExchangeNSE TechnicalsResultExchange = "NSE"
+)
+
+// Valid indicates whether the value is a known member of the TechnicalsResultExchange enum.
+func (e TechnicalsResultExchange) Valid() bool {
+	switch e {
+	case TechnicalsResultExchangeBSE:
+		return true
+	case TechnicalsResultExchangeNSE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TechnicalsResultSegment.
+const (
+	ES TechnicalsResultSegment = "ES"
+	I  TechnicalsResultSegment = "I"
+)
+
+// Valid indicates whether the value is a known member of the TechnicalsResultSegment enum.
+func (e TechnicalsResultSegment) Valid() bool {
+	switch e {
+	case ES:
+		return true
+	case I:
 		return true
 	default:
 		return false
@@ -1111,8 +1189,10 @@ const (
 	HistoricalJSONBodyExchangeSegmentBSE      HistoricalJSONBodyExchangeSegment = "BSE"
 	HistoricalJSONBodyExchangeSegmentBSECDSFO HistoricalJSONBodyExchangeSegment = "BSECDSFO"
 	HistoricalJSONBodyExchangeSegmentBSEFO    HistoricalJSONBodyExchangeSegment = "BSEFO"
+	HistoricalJSONBodyExchangeSegmentMCX      HistoricalJSONBodyExchangeSegment = "MCX"
 	HistoricalJSONBodyExchangeSegmentMCXFO    HistoricalJSONBodyExchangeSegment = "MCXFO"
 	HistoricalJSONBodyExchangeSegmentNSE      HistoricalJSONBodyExchangeSegment = "NSE"
+	HistoricalJSONBodyExchangeSegmentNSECDS   HistoricalJSONBodyExchangeSegment = "NSECDS"
 	HistoricalJSONBodyExchangeSegmentNSECDSFO HistoricalJSONBodyExchangeSegment = "NSECDSFO"
 	HistoricalJSONBodyExchangeSegmentNSEFO    HistoricalJSONBodyExchangeSegment = "NSEFO"
 )
@@ -1126,9 +1206,13 @@ func (e HistoricalJSONBodyExchangeSegment) Valid() bool {
 		return true
 	case HistoricalJSONBodyExchangeSegmentBSEFO:
 		return true
+	case HistoricalJSONBodyExchangeSegmentMCX:
+		return true
 	case HistoricalJSONBodyExchangeSegmentMCXFO:
 		return true
 	case HistoricalJSONBodyExchangeSegmentNSE:
+		return true
+	case HistoricalJSONBodyExchangeSegmentNSECDS:
 		return true
 	case HistoricalJSONBodyExchangeSegmentNSECDSFO:
 		return true
@@ -1213,8 +1297,10 @@ const (
 	IntradayJSONBodyExchangeSegmentBSE      IntradayJSONBodyExchangeSegment = "BSE"
 	IntradayJSONBodyExchangeSegmentBSECDSFO IntradayJSONBodyExchangeSegment = "BSECDSFO"
 	IntradayJSONBodyExchangeSegmentBSEFO    IntradayJSONBodyExchangeSegment = "BSEFO"
+	IntradayJSONBodyExchangeSegmentMCX      IntradayJSONBodyExchangeSegment = "MCX"
 	IntradayJSONBodyExchangeSegmentMCXFO    IntradayJSONBodyExchangeSegment = "MCXFO"
 	IntradayJSONBodyExchangeSegmentNSE      IntradayJSONBodyExchangeSegment = "NSE"
+	IntradayJSONBodyExchangeSegmentNSECDS   IntradayJSONBodyExchangeSegment = "NSECDS"
 	IntradayJSONBodyExchangeSegmentNSECDSFO IntradayJSONBodyExchangeSegment = "NSECDSFO"
 	IntradayJSONBodyExchangeSegmentNSEFO    IntradayJSONBodyExchangeSegment = "NSEFO"
 )
@@ -1228,9 +1314,13 @@ func (e IntradayJSONBodyExchangeSegment) Valid() bool {
 		return true
 	case IntradayJSONBodyExchangeSegmentBSEFO:
 		return true
+	case IntradayJSONBodyExchangeSegmentMCX:
+		return true
 	case IntradayJSONBodyExchangeSegmentMCXFO:
 		return true
 	case IntradayJSONBodyExchangeSegmentNSE:
+		return true
+	case IntradayJSONBodyExchangeSegmentNSECDS:
 		return true
 	case IntradayJSONBodyExchangeSegmentNSECDSFO:
 		return true
@@ -1292,6 +1382,138 @@ func (e IntradayJSONBodyInterval) Valid() bool {
 	}
 }
 
+// Defines values for TechnicalsJSONBodyIndicators.
+const (
+	ADX14          TechnicalsJSONBodyIndicators = "ADX_14"
+	ATR14          TechnicalsJSONBodyIndicators = "ATR_14"
+	DMI14          TechnicalsJSONBodyIndicators = "DMI_14"
+	EMA10          TechnicalsJSONBodyIndicators = "EMA_10"
+	EMA100         TechnicalsJSONBodyIndicators = "EMA_100"
+	EMA20          TechnicalsJSONBodyIndicators = "EMA_20"
+	EMA200         TechnicalsJSONBodyIndicators = "EMA_200"
+	EMA5           TechnicalsJSONBodyIndicators = "EMA_5"
+	EMA50          TechnicalsJSONBodyIndicators = "EMA_50"
+	MACD           TechnicalsJSONBodyIndicators = "MACD"
+	MACDHIST       TechnicalsJSONBodyIndicators = "MACD_HIST"
+	PIVOTCAMARILLA TechnicalsJSONBodyIndicators = "PIVOT_CAMARILLA"
+	PIVOTCLASSIC   TechnicalsJSONBodyIndicators = "PIVOT_CLASSIC"
+	PIVOTFIBONACCI TechnicalsJSONBodyIndicators = "PIVOT_FIBONACCI"
+	ROC            TechnicalsJSONBodyIndicators = "ROC"
+	RSI14          TechnicalsJSONBodyIndicators = "RSI_14"
+	SMA10          TechnicalsJSONBodyIndicators = "SMA_10"
+	SMA100         TechnicalsJSONBodyIndicators = "SMA_100"
+	SMA20          TechnicalsJSONBodyIndicators = "SMA_20"
+	SMA200         TechnicalsJSONBodyIndicators = "SMA_200"
+	SMA5           TechnicalsJSONBodyIndicators = "SMA_5"
+	SMA50          TechnicalsJSONBodyIndicators = "SMA_50"
+	STOCH          TechnicalsJSONBodyIndicators = "STOCH"
+	STOCHRSI14     TechnicalsJSONBodyIndicators = "STOCHRSI_14"
+	UO             TechnicalsJSONBodyIndicators = "UO"
+	WILLR          TechnicalsJSONBodyIndicators = "WILLR"
+)
+
+// Valid indicates whether the value is a known member of the TechnicalsJSONBodyIndicators enum.
+func (e TechnicalsJSONBodyIndicators) Valid() bool {
+	switch e {
+	case ADX14:
+		return true
+	case ATR14:
+		return true
+	case DMI14:
+		return true
+	case EMA10:
+		return true
+	case EMA100:
+		return true
+	case EMA20:
+		return true
+	case EMA200:
+		return true
+	case EMA5:
+		return true
+	case EMA50:
+		return true
+	case MACD:
+		return true
+	case MACDHIST:
+		return true
+	case PIVOTCAMARILLA:
+		return true
+	case PIVOTCLASSIC:
+		return true
+	case PIVOTFIBONACCI:
+		return true
+	case ROC:
+		return true
+	case RSI14:
+		return true
+	case SMA10:
+		return true
+	case SMA100:
+		return true
+	case SMA20:
+		return true
+	case SMA200:
+		return true
+	case SMA5:
+		return true
+	case SMA50:
+		return true
+	case STOCH:
+		return true
+	case STOCHRSI14:
+		return true
+	case UO:
+		return true
+	case WILLR:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TechnicalsJSONBodyScripsExchangeSegment.
+const (
+	TechnicalsJSONBodyScripsExchangeSegmentBSE TechnicalsJSONBodyScripsExchangeSegment = "BSE"
+	TechnicalsJSONBodyScripsExchangeSegmentNSE TechnicalsJSONBodyScripsExchangeSegment = "NSE"
+)
+
+// Valid indicates whether the value is a known member of the TechnicalsJSONBodyScripsExchangeSegment enum.
+func (e TechnicalsJSONBodyScripsExchangeSegment) Valid() bool {
+	switch e {
+	case TechnicalsJSONBodyScripsExchangeSegmentBSE:
+		return true
+	case TechnicalsJSONBodyScripsExchangeSegmentNSE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TechnicalsJSONBodyTimeframe.
+const (
+	TechnicalsJSONBodyTimeframeD   TechnicalsJSONBodyTimeframe = "D"
+	TechnicalsJSONBodyTimeframeN1  TechnicalsJSONBodyTimeframe = "1"
+	TechnicalsJSONBodyTimeframeN15 TechnicalsJSONBodyTimeframe = "15"
+	TechnicalsJSONBodyTimeframeN5  TechnicalsJSONBodyTimeframe = "5"
+)
+
+// Valid indicates whether the value is a known member of the TechnicalsJSONBodyTimeframe enum.
+func (e TechnicalsJSONBodyTimeframe) Valid() bool {
+	switch e {
+	case TechnicalsJSONBodyTimeframeD:
+		return true
+	case TechnicalsJSONBodyTimeframeN1:
+		return true
+	case TechnicalsJSONBodyTimeframeN15:
+		return true
+	case TechnicalsJSONBodyTimeframeN5:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExpiriesParamsType.
 const (
 	Futures ExpiriesParamsType = "futures"
@@ -1313,8 +1535,11 @@ func (e ExpiriesParamsType) Valid() bool {
 // AccessToken A 24-hour access token for the Open API.
 type AccessToken struct {
 	// AccessToken Send as `Authorization: Bearer <token>`.
-	AccessToken string    `json:"accessToken"`
-	ExpiresAt   time.Time `json:"expiresAt"`
+	AccessToken string `json:"accessToken"`
+
+	// DataPlan The Data API subscription as it was when the token was issued. Informational only: every Data API call checks the subscription at that moment.
+	DataPlan  *DataPlan `json:"dataPlan,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 // Consent A pending redirect-login consent.
@@ -1326,6 +1551,24 @@ type Consent struct {
 	ExpiresIn int `json:"expiresIn"`
 }
 
+// DataPlan The Data API subscription as it was when the token was issued. Informational only: every Data API call checks the subscription at that moment.
+type DataPlan struct {
+	// Active True when there was an active Data API subscription.
+	Active bool `json:"active"`
+
+	// CancelAtPeriodEnd True when the subscription will not renew. False when there is none.
+	CancelAtPeriodEnd bool `json:"cancelAtPeriodEnd"`
+
+	// ExpiresAt End of the current subscription period. Absent when active is false.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+
+	// PlanCode Absent when active is false.
+	PlanCode *DataPlanPlanCode `json:"planCode,omitempty"`
+}
+
+// DataPlanPlanCode Absent when active is false.
+type DataPlanPlanCode string
+
 // DepthLevel defines model for DepthLevel.
 type DepthLevel struct {
 	OrderCount int     `json:"orderCount"`
@@ -1336,7 +1579,13 @@ type DepthLevel struct {
 // Error defines model for Error.
 type Error struct {
 	// Code Machine-readable error code. The catalogue in x-error-codes is the documented set; the gateway may emit others, so SDKs generate constants from it rather than a closed enum.
-	Code      *string        `json:"code,omitempty"`
+	Code *string `json:"code,omitempty"`
+
+	// Data Present only on ORDER_REJECTED when the broker registered the order before rejecting it.
+	Data *struct {
+		// OrderId Order number of the rejected order.
+		OrderId *string `json:"orderId,omitempty"`
+	} `json:"data,omitempty"`
 	Message   *Error_Message `json:"message,omitempty"`
 	RequestId *string        `json:"requestId,omitempty"`
 }
@@ -1363,6 +1612,36 @@ type Expiry struct {
 // ExpiryType M = monthly, W = weekly.
 type ExpiryType string
 
+// FundingEstimate How an MTF order is split between your margin and broker funding.
+type FundingEstimate struct {
+	// BrokerFundedAmount Amount in ₹ the broker funds. 0 for a sell.
+	BrokerFundedAmount float32 `json:"brokerFundedAmount"`
+
+	// BrokerFundedPercentage The broker's share of tradedValue, in percent. 0 for a sell.
+	BrokerFundedPercentage float32 `json:"brokerFundedPercentage"`
+
+	// ClientFundedAmount Amount in ₹ you fund. 0 for a sell.
+	ClientFundedAmount float32 `json:"clientFundedAmount"`
+
+	// ClientFundedPercentage Your share of tradedValue, in percent. 0 for a sell.
+	ClientFundedPercentage float32 `json:"clientFundedPercentage"`
+
+	// HoldingDuration Longest MTF holding period, in days.
+	HoldingDuration int `json:"holdingDuration"`
+
+	// InterestRate Interest rate on the broker-funded amount, a fixed 0.0049 per day.
+	InterestRate float32 `json:"interestRate"`
+
+	// PledgeCharges Flat pledge charge in ₹.
+	PledgeCharges float32 `json:"pledgeCharges"`
+
+	// Quantity Same unit as OrderCharges.quantity.
+	Quantity int `json:"quantity"`
+
+	// UnpledgeCharges Flat unpledge charge in ₹.
+	UnpledgeCharges float32 `json:"unpledgeCharges"`
+}
+
 // Funds Cash, margin and charge balances for the trading account.
 type Funds struct {
 	AvailableBalance float32 `json:"availableBalance"`
@@ -1373,12 +1652,20 @@ type Funds struct {
 	} `json:"charges"`
 	LedgerBalance       float32 `json:"ledgerBalance"`
 	MarginAgainstAssets float32 `json:"marginAgainstAssets"`
-	MarginUtilized      float32 `json:"marginUtilized"`
-	MtfFunds            struct {
+
+	// MarginUtilized The broker's margin-utilised figure, with its sign.
+	MarginUtilized float32 `json:"marginUtilized"`
+	MtfFunds       struct {
 		MtfCash         float32 `json:"mtfCash"`
 		MtfFunded       float32 `json:"mtfFunded"`
 		TotalMTFFunding float32 `json:"totalMTFFunding"`
 	} `json:"mtfFunds"`
+
+	// MtfMarginUtilised Margin utilised on MTF positions, as a positive amount.
+	MtfMarginUtilised float32 `json:"mtfMarginUtilised"`
+
+	// NormalMarginUtilised Margin utilised on normal (non-MTF) positions, as a positive amount.
+	NormalMarginUtilised  float32 `json:"normalMarginUtilised"`
 	TodaysBalance         float32 `json:"todaysBalance"`
 	TodaysPayIn           float32 `json:"todaysPayIn"`
 	TodaysPayout          float32 `json:"todaysPayout"`
@@ -1431,6 +1718,17 @@ type Holdings struct {
 	Snapshot    InvestmentSnapshot `json:"snapshot"`
 	TotalStocks int                `json:"totalStocks"`
 }
+
+// IndicatorValue A number for most indicators. A named set of numbers for STOCH (k, d), MACD (macd, signal, hist), DMI_14 (adx, plusDi, minusDi) and the pivots (pivot, r1 to r3, s1 to s3; PIVOT_CAMARILLA also r4 and s4).
+type IndicatorValue struct {
+	union json.RawMessage
+}
+
+// IndicatorValue0 defines model for IndicatorValue.0.
+type IndicatorValue0 = float32
+
+// IndicatorValue1 defines model for IndicatorValue.1.
+type IndicatorValue1 map[string]float32
 
 // InstrumentFile One downloadable instrument list. `bytes` and `checksum` describe exactly what the URL served when the list was built, so a caller can verify a download and skip one it already holds.
 type InstrumentFile struct {
@@ -1504,6 +1802,9 @@ type MarketStatus struct {
 		TimeRemainingInSeconds int `json:"timeRemainingInSeconds"`
 	} `json:"exchangeStatus"`
 	IsHoliday bool `json:"isHoliday"`
+
+	// Ocassion Name of the holiday, or Weekend. Spelt "ocassion" in the response. Absent on a trading day.
+	Ocassion *string `json:"ocassion,omitempty"`
 }
 
 // Ohlcv Open, high, low, close and volume for the current session.
@@ -1518,7 +1819,7 @@ type Ohlcv struct {
 	Volume int     `json:"volume"`
 }
 
-// OptionChain defines model for OptionChain.
+// OptionChain `summary` and `pricing` are present only with includeGreeks, when the underlying has a quote.
 type OptionChain struct {
 	// BaseStockInfo Reference data for one tradable instrument. Equity-only fields (isin, sector, industry) and derivative-only fields (underlyingSymbol, expiry, strikePrice) are both optional.
 	BaseStockInfo ScripInfo `json:"baseStockInfo"`
@@ -1527,29 +1828,110 @@ type OptionChain struct {
 	// MaxOrderLots Exchange freeze limit in lots.
 	MaxOrderLots int              `json:"maxOrderLots"`
 	OptionChain  []OptionChainRow `json:"optionChain"`
+
+	// Pricing The inputs the analytics were computed from.
+	Pricing *OptionChainPricing `json:"pricing,omitempty"`
+
+	// Summary Chain-level figures over the strikes returned. A value that cannot be computed is absent.
+	Summary *OptionChainSummary `json:"summary,omitempty"`
+}
+
+// OptionChainPricing The inputs the analytics were computed from.
+type OptionChainPricing struct {
+	DividendYield float32            `json:"dividendYield"`
+	Expiry        openapi_types.Date `json:"expiry"`
+	Model         string             `json:"model"`
+
+	// PriceBasis Option price the IV is solved from.
+	PriceBasis string `json:"priceBasis"`
+
+	// Rate Risk-free rate as a fraction.
+	Rate float32 `json:"rate"`
+
+	// Spot Underlying price used: the base instrument's LTP.
+	Spot float32 `json:"spot"`
+
+	// TimeToExpiryYears Years to the 15:30 IST close on expiry, ACT/365.
+	TimeToExpiryYears float32 `json:"timeToExpiryYears"`
 }
 
 // OptionChainRow defines model for OptionChainRow.
 type OptionChainRow struct {
-	// Call One side (call or put) of an option-chain row. A strike with no contract on this side is an empty object, and touchline is absent when the quote feed has no entry for the strike.
+	// Call One side (call or put) of an option-chain row. A strike with no contract on this side is an empty object, and touchline is absent when the quote feed has no entry for the strike. `analytics` is present only with includeGreeks, when the leg has a price and the underlying has a quote.
 	Call OptionLeg `json:"call"`
 
 	// IsATM Present only on the at-the-money row.
 	IsATM *bool `json:"isATM,omitempty"`
 
-	// Put One side (call or put) of an option-chain row. A strike with no contract on this side is an empty object, and touchline is absent when the quote feed has no entry for the strike.
+	// Put One side (call or put) of an option-chain row. A strike with no contract on this side is an empty object, and touchline is absent when the quote feed has no entry for the strike. `analytics` is present only with includeGreeks, when the leg has a price and the underlying has a quote.
 	Put         OptionLeg `json:"put"`
 	StrikePrice float32   `json:"strikePrice"`
 }
 
-// OptionLeg One side (call or put) of an option-chain row. A strike with no contract on this side is an empty object, and touchline is absent when the quote feed has no entry for the strike.
+// OptionChainSummary Chain-level figures over the strikes returned. A value that cannot be computed is absent.
+type OptionChainSummary struct {
+	// AtmIv Mean of the ATM call and put IV, in percent.
+	AtmIv *float32 `json:"atmIv,omitempty"`
+
+	// AtmStrike Strike nearest to spot.
+	AtmStrike *float32 `json:"atmStrike,omitempty"`
+
+	// ExpectedMovePct Straddle as a percentage of spot.
+	ExpectedMovePct *float32 `json:"expectedMovePct,omitempty"`
+
+	// MaxPain Strike where option writers' aggregate payout is smallest.
+	MaxPain *float32 `json:"maxPain,omitempty"`
+
+	// PcrOi Put-call ratio on open interest, over the strikes returned.
+	PcrOi *float32 `json:"pcrOi,omitempty"`
+
+	// StraddlePrice ATM call LTP plus ATM put LTP.
+	StraddlePrice *float32 `json:"straddlePrice,omitempty"`
+
+	// TotalCallOi Call open interest summed over the strikes returned.
+	TotalCallOi int `json:"totalCallOi"`
+
+	// TotalPutOi Put open interest summed over the strikes returned.
+	TotalPutOi int `json:"totalPutOi"`
+}
+
+// OptionLeg One side (call or put) of an option-chain row. A strike with no contract on this side is an empty object, and touchline is absent when the quote feed has no entry for the strike. `analytics` is present only with includeGreeks, when the leg has a price and the underlying has a quote.
 type OptionLeg struct {
-	ScripKey *string `json:"scripKey,omitempty"`
-	Token    *int    `json:"token,omitempty"`
+	// Analytics Black-Scholes IV and Greeks for one option leg. A value that cannot be computed is absent.
+	Analytics *OptionLegAnalytics `json:"analytics,omitempty"`
+	ScripKey  *string             `json:"scripKey,omitempty"`
+	Token     *int                `json:"token,omitempty"`
 
 	// Touchline Last traded price and session change for one scrip. Open-interest fields are present for derivatives only.
 	Touchline     *Touchline `json:"touchline,omitempty"`
 	TradingSymbol *string    `json:"tradingSymbol,omitempty"`
+}
+
+// OptionLegAnalytics Black-Scholes IV and Greeks for one option leg. A value that cannot be computed is absent.
+type OptionLegAnalytics struct {
+	// Delta Price change per ₹1 move in the underlying.
+	Delta *float32 `json:"delta,omitempty"`
+
+	// Gamma Change in delta per ₹1 move in the underlying.
+	Gamma *float32 `json:"gamma,omitempty"`
+
+	// Intrinsic Value in ₹ if exercised now.
+	Intrinsic *float32 `json:"intrinsic,omitempty"`
+
+	// Iv Implied volatility in percent. Absent when the price admits none.
+	Iv *float32 `json:"iv,omitempty"`
+
+	// Rho Price change in ₹ per 1% move in the interest rate.
+	Rho *float32 `json:"rho,omitempty"`
+
+	// Theta Price decay per calendar day in ₹, negative for long options.
+	Theta *float32 `json:"theta,omitempty"`
+
+	// TimeValue LTP minus intrinsic value, in ₹.
+	TimeValue *float32 `json:"timeValue,omitempty"`
+
+	// Vega Price change in ₹ per 1 volatility point.
+	Vega *float32 `json:"vega,omitempty"`
 }
 
 // Order One order from the order book.
@@ -1560,8 +1942,10 @@ type Order struct {
 	CreatedAt      time.Time `json:"createdAt"`
 
 	// Details Broker-supplied order detail block. Usually null.
-	Details           *map[string]interface{} `json:"details,omitempty"`
-	DisclosedQuantity int                     `json:"disclosedQuantity"`
+	Details *map[string]interface{} `json:"details,omitempty"`
+
+	// DisclosedQuantity In units (lots × lot size for derivatives, MCX included).
+	DisclosedQuantity int `json:"disclosedQuantity"`
 
 	// Error Rejection reason. null for Traded and Transit orders, and absent when the broker returned none.
 	Error           *string `json:"error,omitempty"`
@@ -1582,7 +1966,9 @@ type Order struct {
 	OrderType      OrderOrderType   `json:"orderType"`
 	Price          float32          `json:"price"`
 	ProductType    OrderProductType `json:"productType"`
-	Quantity       int              `json:"quantity"`
+
+	// Quantity In units (lots × lot size for derivatives, MCX included).
+	Quantity int `json:"quantity"`
 
 	// ScripCode Broker token as a string. Note: an integer on ScripInfo.
 	ScripCode     string  `json:"scripCode"`
@@ -1590,12 +1976,14 @@ type Order struct {
 	TargetPrice   float32 `json:"targetPrice"`
 
 	// TradeSide B = Buy, S = Sell.
-	TradeSide     OrderTradeSide `json:"tradeSide"`
-	TradedQty     int            `json:"tradedQty"`
-	TradingSymbol *string        `json:"tradingSymbol,omitempty"`
-	TriggerPrice  float32        `json:"triggerPrice"`
-	UpdatedAt     time.Time      `json:"updatedAt"`
-	Validity      string         `json:"validity"`
+	TradeSide OrderTradeSide `json:"tradeSide"`
+
+	// TradedQty In units (lots × lot size for derivatives, MCX included).
+	TradedQty     int       `json:"tradedQty"`
+	TradingSymbol *string   `json:"tradingSymbol,omitempty"`
+	TriggerPrice  float32   `json:"triggerPrice"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+	Validity      string    `json:"validity"`
 }
 
 // OrderFlavor defines model for Order.Flavor.
@@ -1624,12 +2012,14 @@ type OrderCancelResult struct {
 	OrderId string `json:"orderId"`
 }
 
-// OrderCharges Estimated statutory and broker charges for one order.
+// OrderCharges Estimated statutory and broker charges for one order. `funding` is present only for MTF on an MTF-eligible equity.
 type OrderCharges struct {
 	Charges struct {
-		BreakevenPrice     float32 `json:"breakevenPrice"`
-		Brokerage          float32 `json:"brokerage"`
-		ClearingCharges    float32 `json:"clearingCharges"`
+		BreakevenPrice  float32 `json:"breakevenPrice"`
+		Brokerage       float32 `json:"brokerage"`
+		ClearingCharges float32 `json:"clearingCharges"`
+
+		// DpCharges Depository charges in ₹. Currently always 0 in this estimate.
 		DpCharges          float32 `json:"dpCharges"`
 		Gst                float32 `json:"gst"`
 		StampDuty          float32 `json:"stampDuty"`
@@ -1639,8 +2029,13 @@ type OrderCharges struct {
 		TransactionCharges float32 `json:"transactionCharges"`
 		TurnoverCharges    float32 `json:"turnoverCharges"`
 	} `json:"charges"`
-	Price       float32               `json:"price"`
-	ProductType string                `json:"productType"`
+
+	// Funding How an MTF order is split between your margin and broker funding.
+	Funding     *FundingEstimate `json:"funding,omitempty"`
+	Price       float32          `json:"price"`
+	ProductType string           `json:"productType"`
+
+	// Quantity In lots for instruments with a lot size above 1, otherwise in units.
 	Quantity    int                   `json:"quantity"`
 	TradeSide   OrderChargesTradeSide `json:"tradeSide"`
 	TradedValue float32               `json:"tradedValue"`
@@ -1694,16 +2089,24 @@ type PnlSnapshot struct {
 
 // Position defines model for Position.
 type Position struct {
-	BuyAvgPrice     float32             `json:"buyAvgPrice"`
-	BuyQty          int                 `json:"buyQty"`
-	ExchangeSegment string              `json:"exchangeSegment"`
-	Flavor          PositionFlavor      `json:"flavor"`
-	IsMTF           bool                `json:"isMTF"`
-	NetQty          int                 `json:"netQty"`
-	ProductType     PositionProductType `json:"productType"`
-	ScripCode       string              `json:"scripCode"`
-	SellAvgPrice    float32             `json:"sellAvgPrice"`
-	SellQty         int                 `json:"sellQty"`
+	BuyAvgPrice float32 `json:"buyAvgPrice"`
+
+	// BuyQty In units (lots × lot size for derivatives, MCX included).
+	BuyQty int `json:"buyQty"`
+
+	// ExchangeSegment Exchange segment of the position. MCX derivatives are MCXFO.
+	ExchangeSegment string         `json:"exchangeSegment"`
+	Flavor          PositionFlavor `json:"flavor"`
+	IsMTF           bool           `json:"isMTF"`
+
+	// NetQty Bought minus sold: positive is long, negative is short, 0 is closed. In units (lots × lot size for derivatives, MCX included).
+	NetQty       int                 `json:"netQty"`
+	ProductType  PositionProductType `json:"productType"`
+	ScripCode    string              `json:"scripCode"`
+	SellAvgPrice float32             `json:"sellAvgPrice"`
+
+	// SellQty In units (lots × lot size for derivatives, MCX included).
+	SellQty int `json:"sellQty"`
 
 	// Snapshot Booked and unrealised profit and loss. Used by positions.
 	Snapshot      PnlSnapshot `json:"snapshot"`
@@ -1743,9 +2146,11 @@ type PositionExitResult struct {
 	ExchangeSegment string                   `json:"exchangeSegment"`
 	Flavor          PositionExitResultFlavor `json:"flavor"`
 	IsSubmitted     bool                     `json:"isSubmitted"`
-	Quantity        int                      `json:"quantity"`
-	ScripCode       string                   `json:"scripCode"`
-	TradingSymbol   string                   `json:"tradingSymbol"`
+
+	// Quantity In units (lots × lot size for derivatives, MCX included).
+	Quantity      int    `json:"quantity"`
+	ScripCode     string `json:"scripCode"`
+	TradingSymbol string `json:"tradingSymbol"`
 }
 
 // PositionExitResultFlavor defines model for PositionExitResult.Flavor.
@@ -1769,10 +2174,12 @@ type PositionRiskOrderResult struct {
 	OrderId string `json:"orderId"`
 
 	// Price Trigger price for a stop-loss, limit price for a target.
-	Price         float32 `json:"price"`
-	Quantity      int     `json:"quantity"`
-	ScripCode     string  `json:"scripCode"`
-	TradingSymbol string  `json:"tradingSymbol"`
+	Price float32 `json:"price"`
+
+	// Quantity In units (lots × lot size for derivatives, MCX included).
+	Quantity      int    `json:"quantity"`
+	ScripCode     string `json:"scripCode"`
+	TradingSymbol string `json:"tradingSymbol"`
 }
 
 // PositionRiskOrderResultAction Whether a new exit order was placed or an existing one amended.
@@ -1875,6 +2282,51 @@ type ScripInfo struct {
 // ScripMap Reference data for the scrips named in the response, keyed by trading symbol.
 type ScripMap map[string]ScripInfo
 
+// Technicals defines model for Technicals.
+type Technicals struct {
+	// Results In request order, with repeated scrips collapsed.
+	Results   []TechnicalsResult  `json:"results"`
+	Timeframe TechnicalsTimeframe `json:"timeframe"`
+}
+
+// TechnicalsTimeframe defines model for Technicals.Timeframe.
+type TechnicalsTimeframe string
+
+// TechnicalsResult One requested scrip. A scrip that could not be processed carries only tradingSymbol and `error`.
+type TechnicalsResult struct {
+	// AsOf Opening time of the latest closed candle, Unix epoch seconds. Absent when there is none.
+	AsOf *int `json:"asOf,omitempty"`
+
+	// Candles Closed candles the values were computed from.
+	Candles *int `json:"candles,omitempty"`
+
+	// Close Close of the latest closed candle. Absent when there is none.
+	Close *float32 `json:"close,omitempty"`
+
+	// Data Keyed by indicator id. An indicator without enough history is absent.
+	Data *map[string]IndicatorValue `json:"data,omitempty"`
+
+	// Error Why this scrip failed. The request itself still succeeds.
+	Error *struct {
+		// Code SCRIP_NOT_FOUND, INVALID_SCRIP, DATA_UNAVAILABLE or UNHANDLED_ERROR.
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+	Exchange *TechnicalsResultExchange `json:"exchange,omitempty"`
+
+	// Segment ES = equity, I = index.
+	Segment *TechnicalsResultSegment `json:"segment,omitempty"`
+
+	// TradingSymbol Trading symbol. For a scrip that failed, the identifier as sent (symbol or `segment@code`).
+	TradingSymbol string `json:"tradingSymbol"`
+}
+
+// TechnicalsResultExchange defines model for TechnicalsResult.Exchange.
+type TechnicalsResultExchange string
+
+// TechnicalsResultSegment ES = equity, I = index.
+type TechnicalsResultSegment string
+
 // Touchline Last traded price and session change for one scrip. Open-interest fields are present for derivatives only.
 type Touchline struct {
 	// LTP Last traded price.
@@ -1900,16 +2352,23 @@ type Touchline struct {
 
 	// Scrip Scrip key, `<segment>@<token>`.
 	Scrip string `json:"scrip"`
+
+	// Volume Traded volume. Derivatives only, and currently usually absent.
+	Volume *int `json:"volume,omitempty"`
 }
 
 // Trade One fill against an order.
 type Trade struct {
-	AvgTradedPrice  float32   `json:"avgTradedPrice"`
-	CreatedAt       time.Time `json:"createdAt"`
-	ExchangeSegment string    `json:"exchangeSegment"`
-	OrderId         string    `json:"orderId"`
-	ProductType     string    `json:"productType"`
-	Quantity        int       `json:"quantity"`
+	AvgTradedPrice float32   `json:"avgTradedPrice"`
+	CreatedAt      time.Time `json:"createdAt"`
+
+	// ExchangeSegment Exchange segment of the trade. MCX derivatives are MCXFO.
+	ExchangeSegment string `json:"exchangeSegment"`
+	OrderId         string `json:"orderId"`
+	ProductType     string `json:"productType"`
+
+	// Quantity In units (lots × lot size for derivatives, MCX included).
+	Quantity int `json:"quantity"`
 
 	// ScripCode Broker token as a string.
 	ScripCode     string         `json:"scripCode"`
@@ -1952,7 +2411,7 @@ type GenerateConsentParams struct {
 
 // ModifyOrderJSONBody defines parameters for ModifyOrder.
 type ModifyOrderJSONBody struct {
-	// DisclosedQuantity Disclosed quantity (REGULAR DAY orders only).
+	// DisclosedQuantity Disclosed quantity in units (REGULAR DAY orders only).
 	DisclosedQuantity *int `json:"disclosedQuantity,omitempty"`
 
 	// ExchangeSegment Exchange segment. Required when tradingSymbol is not sent.
@@ -1982,7 +2441,7 @@ type ModifyOrderJSONBody struct {
 	// ProductType Product type.
 	ProductType ModifyOrderJSONBodyProductType `json:"productType"`
 
-	// Quantity Quantity in units (a multiple of lot size for derivatives).
+	// Quantity Quantity in units (a multiple of lot size for derivatives, MCX included). A quantity that is not a whole number of lots is rejected with QUANTITY_NOT_IN_LOTS on MCX.
 	Quantity int `json:"quantity"`
 
 	// ScripCode Broker scrip code (token). Required when tradingSymbol is not sent.
@@ -2033,7 +2492,7 @@ type ModifyOrderJSONBodyValidity string
 
 // PlaceOrderJSONBody defines parameters for PlaceOrder.
 type PlaceOrderJSONBody struct {
-	// DisclosedQuantity Disclosed quantity (REGULAR DAY orders only).
+	// DisclosedQuantity Disclosed quantity in units (REGULAR DAY orders only).
 	DisclosedQuantity *int `json:"disclosedQuantity,omitempty"`
 
 	// ExchangeSegment Exchange segment. Required when tradingSymbol is not sent.
@@ -2057,7 +2516,7 @@ type PlaceOrderJSONBody struct {
 	// ProductType Product type.
 	ProductType PlaceOrderJSONBodyProductType `json:"productType"`
 
-	// Quantity Quantity in units (a multiple of lot size for derivatives).
+	// Quantity Quantity in units (a multiple of lot size for derivatives, MCX included). A quantity that is not a whole number of lots is rejected with QUANTITY_NOT_IN_LOTS on MCX.
 	Quantity int `json:"quantity"`
 
 	// ScripCode Broker scrip code (token). Required when tradingSymbol is not sent.
@@ -2219,7 +2678,7 @@ type ExitPositionJSONBody struct {
 	// ProductType Product of the position.
 	ProductType ExitPositionJSONBodyProductType `json:"productType"`
 
-	// Quantity Quantity to square off.
+	// Quantity Quantity to square off, in units (MCX included).
 	Quantity int `json:"quantity"`
 
 	// ScripCode Broker scrip code (token). Required when tradingSymbol is not sent.
@@ -2378,6 +2837,12 @@ type OptionChainJSONBody struct {
 	// Expiry Expiry date, YYYY-MM-DD. Leave it out for the nearest expiry.
 	Expiry *string `json:"expiry,omitempty"`
 
+	// IncludeGreeks Add implied volatility and Greeks per leg, plus `summary` and `pricing`.
+	IncludeGreeks *bool `json:"includeGreeks,omitempty"`
+
+	// Rate Risk-free rate as a fraction (0.065 = 6.5%). Used only with includeGreeks. Defaults to 0.065.
+	Rate *float32 `json:"rate,omitempty"`
+
 	// StrikeCount Strikes to return on each side of the at-the-money strike, so up to 2 × strikeCount + 1 rows (fewer near the edges of the chain). A positive number; leave it out for the full chain.
 	StrikeCount *float32 `json:"strikeCount,omitempty"`
 
@@ -2393,6 +2858,36 @@ type QuotesJSONBody struct {
 	// Symbols Trading symbols from the instrument list. Send symbols, scripKeys or both; at least one must match an instrument.
 	Symbols *[]string `json:"symbols,omitempty"`
 }
+
+// TechnicalsJSONBody defines parameters for Technicals.
+type TechnicalsJSONBody struct {
+	// Indicators Indicators to compute; only these are returned.
+	Indicators []TechnicalsJSONBodyIndicators `json:"indicators"`
+
+	// Scrips Each item names one instrument by tradingSymbol, or by exchangeSegment + scripCode.
+	Scrips []struct {
+		// ExchangeSegment Exchange segment. Required when tradingSymbol is not sent.
+		ExchangeSegment *TechnicalsJSONBodyScripsExchangeSegment `json:"exchangeSegment,omitempty"`
+
+		// ScripCode Broker scrip code (token). Required when tradingSymbol is not sent.
+		ScripCode *string `json:"scripCode,omitempty"`
+
+		// TradingSymbol Trading symbol from the instrument list. Required unless exchangeSegment + scripCode are sent.
+		TradingSymbol *string `json:"tradingSymbol,omitempty"`
+	} `json:"scrips"`
+
+	// Timeframe Candle size: 1, 5 or 15 minutes, or D for daily.
+	Timeframe TechnicalsJSONBodyTimeframe `json:"timeframe"`
+}
+
+// TechnicalsJSONBodyIndicators defines parameters for Technicals.
+type TechnicalsJSONBodyIndicators string
+
+// TechnicalsJSONBodyScripsExchangeSegment defines parameters for Technicals.
+type TechnicalsJSONBodyScripsExchangeSegment string
+
+// TechnicalsJSONBodyTimeframe defines parameters for Technicals.
+type TechnicalsJSONBodyTimeframe string
 
 // ExpiriesParamsType defines parameters for Expiries.
 type ExpiriesParamsType string
@@ -2435,6 +2930,9 @@ type OptionChainJSONRequestBody OptionChainJSONBody
 
 // QuotesJSONRequestBody defines body for Quotes for application/json ContentType.
 type QuotesJSONRequestBody QuotesJSONBody
+
+// TechnicalsJSONRequestBody defines body for Technicals for application/json ContentType.
+type TechnicalsJSONRequestBody TechnicalsJSONBody
 
 // AsErrorMessage0 returns the union data inside the Error_Message as a ErrorMessage0
 func (t Error_Message) AsErrorMessage0() (ErrorMessage0, error) {
@@ -2494,6 +2992,68 @@ func (t Error_Message) MarshalJSON() ([]byte, error) {
 }
 
 func (t *Error_Message) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsIndicatorValue0 returns the union data inside the IndicatorValue as a IndicatorValue0
+func (t IndicatorValue) AsIndicatorValue0() (IndicatorValue0, error) {
+	var body IndicatorValue0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromIndicatorValue0 overwrites any union data inside the IndicatorValue as the provided IndicatorValue0
+func (t *IndicatorValue) FromIndicatorValue0(v IndicatorValue0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeIndicatorValue0 performs a merge with any union data inside the IndicatorValue, using the provided IndicatorValue0
+func (t *IndicatorValue) MergeIndicatorValue0(v IndicatorValue0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsIndicatorValue1 returns the union data inside the IndicatorValue as a IndicatorValue1
+func (t IndicatorValue) AsIndicatorValue1() (IndicatorValue1, error) {
+	var body IndicatorValue1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromIndicatorValue1 overwrites any union data inside the IndicatorValue as the provided IndicatorValue1
+func (t *IndicatorValue) FromIndicatorValue1(v IndicatorValue1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeIndicatorValue1 performs a merge with any union data inside the IndicatorValue, using the provided IndicatorValue1
+func (t *IndicatorValue) MergeIndicatorValue1(v IndicatorValue1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t IndicatorValue) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *IndicatorValue) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

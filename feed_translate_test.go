@@ -127,35 +127,38 @@ func TestTranslateIndexKeyRejectsDeliberatelyExcluded(t *testing.T) {
 	}
 }
 
-// NSE@26002 is a real case: the scrip master shares this one token between
-// two different indices (Nifty FMCG and Nifty50 PR 2x Lev). Picking either
-// on a hunch would silently stream a plausible-looking but potentially wrong
-// index under the caller's key, so this must fail with a clear error naming
-// both candidates rather than resolving it by a coin-flip.
-func TestTranslateIndexKeyRejectsAmbiguous(t *testing.T) {
-	_, err := translateIndexKey("NSE@26002")
-	if err == nil {
-		t.Fatal("expected an error")
-	}
-	if !strings.Contains(err.Error(), "more than one index") {
-		t.Errorf("error = %q, want it to say the key resolves to more than one index", err.Error())
-	}
-	for _, candidate := range []string{"Nifty FMCG", "Nifty50 PR 2x Lev"} {
-		if !strings.Contains(err.Error(), candidate) {
-			t.Errorf("error = %q, want it to name candidate %q", err.Error(), candidate)
+// The keys the scrip master shares between two indices resolve the way the
+// HIGH app resolves them.
+func TestTranslateIndexKeySharedTokensFollowTheApp(t *testing.T) {
+	for key, want := range map[string]string{
+		"NSE@26002": "nse_cm|Nifty FMCG",
+		"NSE@26020": "nse_cm|Nifty PSU Bank",
+		"NSE@26034": "nse_cm|Nifty Metal",
+		"NSE@26040": "nse_cm|Nifty Commodities",
+		"NSE@26044": "nse_cm|NIFTY MIDCAP 100",
+		"NSE@26046": "nse_cm|NIFTY SMLCAP 100",
+		"NSE@26144": "nse_cm|Nifty Housing",
+	} {
+		got, err := translateIndexKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.wireScrip() != want {
+			t.Errorf("translateIndexKey(%q) = %q, want %q", key, got.wireScrip(), want)
 		}
 	}
 }
 
-// SubscribeQuotes/SubscribeDepth must refuse an ambiguous index key exactly
-// as they refuse any other index key -- pointing at the index methods, where
-// the ambiguity itself (and both candidates) is then what the caller sees.
-func TestTranslateNonIndexKeyRejectsAmbiguousIndexKey(t *testing.T) {
-	_, err := translateNonIndexKey("NSE@26002")
-	if err == nil {
-		t.Fatal("expected an error")
+func TestParseScripKey(t *testing.T) {
+	for _, s := range []string{"NSE@2885", "NSEFO@35000", "BSE@500325", "BSEFO@1", "MCXFO@224774"} {
+		k, err := ParseScripKey(s)
+		if err != nil || k.String() != s {
+			t.Errorf("ParseScripKey(%q) = %v, %v", s, k, err)
+		}
 	}
-	if !strings.Contains(err.Error(), "SubscribeIndices") {
-		t.Errorf("error = %q, want it to point at SubscribeIndices", err.Error())
+	for _, s := range []string{"", "NSE", "NSE@", "@1", "nse@2885", "MCX@1", "NSECDS@1", "NSE@28a5", "NSE@1@2", " NSE@1", "NSE@1&NSE@2", "nse_cm|2885"} {
+		if _, err := ParseScripKey(s); err == nil {
+			t.Errorf("ParseScripKey(%q): expected an error", s)
+		}
 	}
 }

@@ -37,7 +37,7 @@ type EnvironmentHosts struct {
 // `servers` block by its `x-environment` name, and its datafeed-socket host.
 // A test asserts the API hosts still match the pinned spec.
 var Environments = map[Environment]EnvironmentHosts{
-	EnvironmentProduction: {API: "https://openapi.high.live", WS: "wss://openapi-feed.high.live"},
+	EnvironmentProduction: {API: "https://openapi.high.live", WS: "wss://open-feed.high.live"},
 	EnvironmentSandbox:    {API: "https://sandbox.high.live", WS: ""},
 }
 

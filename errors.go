@@ -17,6 +17,10 @@ import (
 // so a closed enum would make APIError.Code unassignable for a code that is
 // perfectly real. Compare against these constants; expect others.
 var ErrorCodes = []string{
+	"BRACKET_LEG_NOT_FOUND",
+	"DATA_PLAN_REQUIRED",
+	"FNO_LOCKED",
+	"INSTRUMENTS_UNAVAILABLE",
 	"INVALID_API_KEY",
 	"INVALID_CONSENT",
 	"INVALID_DATE",
@@ -32,6 +36,10 @@ var ErrorCodes = []string{
 	"OWNER_MISMATCH",
 	"POSITION_CONVERT_FAILED",
 	"POSITION_NOT_EXITABLE",
+	"POSITION_NOT_FOUND",
+	"POSITION_RISK_ORDER_AMBIGUOUS",
+	"POSITION_RISK_ORDER_FAILED",
+	"POSITION_RISK_ORDER_UNSUPPORTED",
 	"POSITION_SQUARE_OFF_FAILED",
 	"QUANTITY_NOT_IN_LOTS",
 	"REDIRECT_URL_NOT_CONFIGURED",
@@ -44,6 +52,7 @@ var ErrorCodes = []string{
 	"STATIC_IP_MISSING",
 	"TOTP_NOT_ENABLED",
 	"UNHANDLED_ERROR",
+	"USER_NOT_FOUND",
 	"VALIDATION_ERROR",
 	"WRONG_TOKEN_AUDIENCE",
 }
@@ -59,6 +68,10 @@ type APIError struct {
 	Code string
 	// RequestID: quote this in support tickets. Empty when there was none.
 	RequestID string
+	// OrderID is the order number of a rejected order. It is set only on
+	// ORDER_REJECTED, and only when the broker registered the order before
+	// rejecting it, so that order is in the order book. Empty otherwise.
+	OrderID string
 	// Messages holds every message the API returned; validation errors
 	// return several. Nil when the body carried none.
 	Messages []string
@@ -93,7 +106,7 @@ func errorFromResponse(status int, raw []byte) *APIError {
 	var record map[string]any
 	parsed := len(raw) > 0 && json.Unmarshal(raw, &record) == nil
 
-	var code, requestID string
+	var code, requestID, orderID string
 	var messages []string
 	var body any
 
@@ -101,6 +114,9 @@ func errorFromResponse(status int, raw []byte) *APIError {
 		code, _ = record["code"].(string)
 		requestID, _ = record["requestId"].(string)
 		messages = messagesOf(record["message"])
+		if data, ok := record["data"].(map[string]any); ok {
+			orderID, _ = data["orderId"].(string)
+		}
 		body = record
 	} else if len(raw) > 0 {
 		body = string(raw)
@@ -121,7 +137,7 @@ func errorFromResponse(status int, raw []byte) *APIError {
 		msg = fmt.Sprintf("HTTP %d", status)
 	}
 
-	return &APIError{Status: status, Code: code, RequestID: requestID, Messages: messages, Body: body, msg: msg}
+	return &APIError{Status: status, Code: code, RequestID: requestID, OrderID: orderID, Messages: messages, Body: body, msg: msg}
 }
 
 // messagesOf handles the Error schema's `message`, which is `oneOf [string,

@@ -5,7 +5,6 @@ package highopenapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,8 +13,6 @@ import (
 
 	highopenapi "github.com/high-oss/High_Go"
 	"github.com/high-oss/High_Go/generated"
-
-	"github.com/coder/websocket"
 )
 
 // Example is the quickstart from the README, made runnable and verified by
@@ -125,46 +122,34 @@ func Example_instruments() {
 }
 
 // Example_feed subscribes to live quotes for one scrip and prints the first
-// tick. A local WebSocket server stands in for the real datafeed host --
-// openapi-feed.high.live is production-only and is never dialled by this
-// suite (there is no sandbox feed; see Feed's own doc comment and
-// NewFeed). A real program passes Environment: highopenapi.EnvironmentProduction
-// (or leaves Environment unset) instead of WSBaseURL.
+// tick. A local server speaking the datafeed's binary protocol stands in for
+// the real host -- open-feed.high.live is production-only and is never dialled
+// by this suite (there is no sandbox feed; see Feed's own doc comment and
+// NewFeed). A real program passes Environment:
+// highopenapi.EnvironmentProduction (or leaves Environment unset) instead of
+// WSBaseURL.
 func Example_feed() {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
-		if err != nil {
+	srv := highopenapi.StartFakeDatafeed(func(c *highopenapi.FakeFeedConn) {
+		// Acknowledge the authentication with the limits Feed must honour,
+		// read the channel modes and the subscription, then send one tick.
+		if _, err := c.Auth(); err != nil {
 			return
 		}
-		ctx := r.Context()
-
-		// Auth: read the {"type":"cn",...} frame, then acknowledge it with
-		// the two limits Feed must honour.
-		if _, _, err := conn.Read(ctx); err != nil {
+		if err := c.Accept(1000, 200); err != nil {
 			return
 		}
-		ack, _ := json.Marshal(map[string]any{
-			"stat": "Ok", "type": "cn", "msg": "successful", "stCode": 200,
-			"maxScripPerConn": 500, "maxScripPerReq": 200, "sType": "v2.0",
-		})
-		if err := conn.Write(ctx, websocket.MessageText, ack); err != nil {
-			return
+		for i := 0; i < 2; i++ {
+			if _, err := c.Next(); err != nil {
+				return
+			}
 		}
-
-		// The subscribe request, then one market-watch tick.
-		if _, _, err := conn.Read(ctx); err != nil {
-			return
-		}
-		tick, _ := json.Marshal([]map[string]any{
-			{"name": "sf", "e": "nse_cm", "tk": "2885", "ts": "RELIANCE-EQ", "ltp": "1905.65", "op": "1900.00"},
-		})
-		conn.Write(ctx, websocket.MessageText, tick)
-		<-ctx.Done()
-	}))
+		_ = c.Snapshot("sf|nse_cm|2885", "RELIANCE-EQ", highopenapi.FakeValues{"ltp": 190565, "op": 190000})
+		c.Drain()
+	})
 	defer srv.Close()
 
 	feed, err := highopenapi.NewFeed(highopenapi.Options{
-		WSBaseURL:   "ws" + srv.URL[len("http"):], // in a real program: Environment: highopenapi.EnvironmentProduction
+		WSBaseURL:   srv.WSURL(), // in a real program: Environment: highopenapi.EnvironmentProduction
 		AccessToken: "your-access-token",
 	})
 	if err != nil {
@@ -329,4 +314,57 @@ func ExamplePortfolioResource_SetTarget() {
 	// Output:
 	// PLACED 250512000012346
 	// 2450
+}
+
+// ExampleScripsResource_Technicals reads daily indicators for two
+// instruments. A scrip that fails carries Error while the call succeeds, and
+// an indicator is either one number or a set of named values.
+func ExampleScripsResource_Technicals() {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"requestId":"r7","data":{"timeframe":"D","results":[{"tradingSymbol":"RELIANCE-EQ","exchange":"NSE","segment":"ES","asOf":1790274600,"candles":150,"close":1412.3,"data":{"RSI_14":58.2143,"MACD":{"macd":6.4125,"signal":4.9875,"hist":1.425}}},{"tradingSymbol":"NOPE-EQ","error":{"code":"SCRIP_NOT_FOUND","message":"No stock found for NOPE-EQ."}}]}}`)
+	}))
+	defer server.Close()
+
+	high, err := highopenapi.New(highopenapi.Options{
+		BaseURL:     server.URL, // in a real program: Environment: highopenapi.EnvironmentProduction
+		APIKey:      "your-api-key",
+		AccessToken: "your-access-token",
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	technicals, err := high.Scrips.Technicals(context.Background(), highopenapi.TechnicalsRequest{
+		Scrips: []highopenapi.TechnicalsScrip{
+			{TradingSymbol: highopenapi.Ptr("RELIANCE-EQ")},
+			{TradingSymbol: highopenapi.Ptr("NOPE-EQ")},
+		},
+		Timeframe:  generated.TechnicalsJSONBodyTimeframeD,
+		Indicators: []generated.TechnicalsJSONBodyIndicators{generated.RSI14, generated.MACD},
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	for _, result := range technicals.Results {
+		if result.Error != nil {
+			fmt.Println(result.TradingSymbol, result.Error.Code)
+			continue
+		}
+		if result.Data == nil {
+			continue
+		}
+		data := *result.Data
+		if rsi, ok := highopenapi.IndicatorNumber(data["RSI_14"]); ok {
+			fmt.Println(result.TradingSymbol, "RSI", rsi)
+		}
+		if macd, ok := highopenapi.IndicatorFields(data["MACD"]); ok {
+			fmt.Println(result.TradingSymbol, "MACD histogram", macd["hist"])
+		}
+	}
+	// Output:
+	// RELIANCE-EQ RSI 58.2143
+	// RELIANCE-EQ MACD histogram 1.425
+	// NOPE-EQ SCRIP_NOT_FOUND
 }

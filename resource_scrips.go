@@ -28,7 +28,7 @@ const (
 )
 
 // ScripsResource covers quotes, depth, expiries, futures reference data,
-// historical candles and option chains.
+// historical candles, option chains and technical indicators.
 type ScripsResource struct {
 	config *resolvedConfig
 }
@@ -93,6 +93,11 @@ func (r *ScripsResource) Intraday(ctx context.Context, body IntradayRequest) (ge
 }
 
 // OptionChain returns the option chain for one underlying and expiry.
+//
+// Set IncludeGreeks to add implied volatility and Greeks to each leg
+// (Analytics), plus Summary and Pricing. Rate is the risk-free rate as a
+// fraction from 0 to 0.25 (default 0.065) and is used only with
+// IncludeGreeks. These fields are pointers: check for nil.
 func (r *ScripsResource) OptionChain(ctx context.Context, body OptionChainRequest) (generated.OptionChain, error) {
 	return doRequest[generated.OptionChain](ctx, r.config, requestOptions{
 		method: "POST", path: "/scrips/option-chain", auth: authBearer, body: body,

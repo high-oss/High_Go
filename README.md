@@ -109,8 +109,12 @@ means a new client.
 
 It wraps the TOTP endpoint and nothing else from the auth area. The redirect
 consent flow (`/auth/generate-consent`, `/auth/login`, `/auth/consume-consent`)
-and token introspection (`/auth/validate-token`) are not part of the SDK; if
-you need them, call those endpoints directly.
+is not part of the SDK; if you need it, call those endpoints directly.
+
+`token.DataPlan` reports the Data API subscription as it was when the token
+was issued. It is a pointer, and `PlanCode` and `ExpiresAt` are absent when
+there is no active plan. It is informational: every Data API call checks the
+subscription at that moment.
 
 ## Errors
 
@@ -127,6 +131,7 @@ if errors.As(err, &apiErr) {
 	apiErr.Status    // HTTP status, or 0 for transport failures
 	apiErr.Code      // e.g. "ORDER_REJECTED" — see ErrorCodes
 	apiErr.RequestID // quote this in support tickets
+	apiErr.OrderID   // set on some ORDER_REJECTED errors, see below
 	apiErr.Messages  // validation errors return several
 	apiErr.Body      // the parsed payload, for a non-standard error
 }
@@ -135,6 +140,10 @@ if errors.As(err, &apiErr) {
 `ErrorCodes` holds the documented catalogue. The gateway can return codes
 outside it, so `Code` is a plain `string` — compare against the constants,
 but do not assume the set is closed.
+
+`OrderID` is set only on `ORDER_REJECTED`, when the broker registered the
+order before rejecting it. That order is in the order book, so look it up
+there before you place it again. It is empty otherwise.
 
 ## Retries
 
@@ -192,7 +201,7 @@ quotes, err := high.Scrips.Quotes(ctx, highopenapi.QuotesRequest{
 
 ## Resources
 
-28 operations across six namespaces.
+29 operations across six namespaces.
 
 | Namespace | Methods |
 |---|---|
@@ -200,7 +209,7 @@ quotes, err := high.Scrips.Quotes(ctx, highopenapi.QuotesRequest{
 | `Orders` | `Place` · `Modify` · `Get` · `Cancel` · `List` · `Trades` · `TradesFor` · `Charges` · `Margin` |
 | `Portfolio` | `Positions` · `Holdings` · `Funds` · `ConvertPosition` · `SetStoploss` · `SetTarget` · `ExitAllPositions` · `ExitPosition` |
 | `Profile` | `Get` |
-| `Scrips` | `Quotes` · `Ohlc` · `Depth` · `Expiries` · `FutureData` · `Historical` · `Intraday` · `OptionChain` |
+| `Scrips` | `Quotes` · `Ohlc` · `Depth` · `Expiries` · `FutureData` · `Historical` · `Intraday` · `OptionChain` · `Technicals` |
 | `Market` | `Status` |
 
 Each method returns the response's `data` — the `{requestId, data}` envelope
@@ -251,6 +260,104 @@ candles, _ = high.Scrips.Intraday(ctx, highopenapi.IntradayRequest{
 	ScripCode:       highopenapi.Ptr("2885"), Interval: "5m",
 })
 ```
+
+### Technical indicators
+
+`Scrips.Technicals` returns indicator values for 1 to 5 NSE/BSE equity or
+index instruments at one timeframe (`1`, `5`, `15` or `D`), with 1 to 30
+indicators: SMA and EMA (5, 10, 20, 50, 100, 200), RSI, MACD, stochastics,
+ATR, ADX, DMI and pivot points, among others. Each id is a `generated`
+constant such as `generated.RSI14`. Only closed candles are used. It needs a
+Data API subscription and is limited to 20 calls a minute and 1200 an hour.
+
+```go
+technicals, err := high.Scrips.Technicals(ctx, highopenapi.TechnicalsRequest{
+	Scrips:     []highopenapi.TechnicalsScrip{{TradingSymbol: highopenapi.Ptr("RELIANCE-EQ")}},
+	Timeframe:  generated.TechnicalsJSONBodyTimeframeD,
+	Indicators: []generated.TechnicalsJSONBodyIndicators{generated.RSI14, generated.MACD},
+})
+if err != nil {
+	log.Fatal(err)
+}
+for _, result := range technicals.Results {
+	if result.Error != nil { // this scrip failed; the call did not
+		log.Println(result.TradingSymbol, result.Error.Code)
+		continue
+	}
+	if result.Data == nil {
+		continue
+	}
+	data := *result.Data
+	rsi, ok := highopenapi.IndicatorNumber(data["RSI_14"])  // one number
+	macd, ok := highopenapi.IndicatorFields(data["MACD"])   // macd, signal, hist
+}
+```
+
+A value is either a number or a set of named numbers, so read it with
+`IndicatorNumber` or `IndicatorFields`. Sets come from `STOCH` (`k`, `d`),
+`MACD` (`macd`, `signal`, `hist`), `DMI_14` (`adx`, `plusDi`, `minusDi`) and
+the pivots (`pivot`, `r1` to `r3`, `s1` to `s3`; `PIVOT_CAMARILLA` also `r4`
+and `s4`). An indicator without enough history is missing from `Data`, and
+both helpers then return `ok == false`. `AsOf`, `Close` and `Data` are
+pointers and are absent when there is nothing to report. See
+`ExampleScripsResource_Technicals` for a runnable version.
+
+### Option-chain Greeks
+
+Set `IncludeGreeks` to add Black-Scholes implied volatility and Greeks to
+`OptionChain`. `Rate` is the risk-free rate as a fraction, from 0 to 0.25
+(default 0.065), and is used only with `IncludeGreeks`.
+
+```go
+chain, err := high.Scrips.OptionChain(ctx, highopenapi.OptionChainRequest{
+	TradingSymbol: "RELIANCE-EQ",
+	IncludeGreeks: highopenapi.Ptr(true),
+	Rate:          highopenapi.Ptr(float32(0.065)),
+})
+if err != nil {
+	log.Fatal(err)
+}
+for _, row := range chain.OptionChain {
+	if a := row.Call.Analytics; a != nil && a.Delta != nil {
+		fmt.Println(row.StrikePrice, *a.Delta)
+	}
+}
+```
+
+- Each leg's `Analytics` has `Iv` (percent), `Delta`, `Gamma`, `Theta` (per
+  calendar day), `Vega` (per volatility point), `Rho`, `Intrinsic` and
+  `TimeValue`.
+- `chain.Summary` has the ATM strike and IV, straddle price, expected move,
+  total call and put OI, PCR and max pain, over the strikes returned.
+- `chain.Pricing` has the inputs used: model, price basis, spot, expiry,
+  time to expiry, rate and dividend yield.
+
+All of these are optional. A value that cannot be computed is absent, so check
+each pointer for `nil`.
+
+### Quantities and MCX
+
+Order quantities are in **units** (lots × lot size) on every exchange,
+including MCX: place, modify, the order book, trades, positions and exits.
+On MCX, a quantity that is not a whole number of lots is rejected with
+`QUANTITY_NOT_IN_LOTS`. If your code sent MCX quantities in lots, multiply
+them by the lot size.
+
+One exception on the way back: `Orders.Charges` takes units, but the
+`Quantity` it returns (and `Funding.Quantity`) is in lots for instruments
+with a lot size above 1.
+
+### Other response fields
+
+- `Funds.NormalMarginUtilised` and `Funds.MtfMarginUtilised`: margin utilised
+  on normal and MTF positions, as positive amounts.
+- `OrderCharges.Funding`: the split between your margin and broker funding.
+  Present only for MTF on an MTF-eligible equity.
+- `MarketStatus.Ocassion`: the holiday name, or `Weekend`; absent on a trading
+  day. The spelling is the API's.
+- `Touchline.Volume`: derivatives only, and currently usually absent.
+- `Historical` and `Intraday` also accept the `NSECDS` and `MCX` exchange
+  segments.
 
 ### Stop-loss and target
 
@@ -366,112 +473,498 @@ intraday — cache it for the day rather than re-fetching on every call.
 
 ## Live datafeed
 
-`Feed` is a second client alongside `Client`, built from the same `Options`
-and credentials, for live market data. It is **production only** — the host
-is `openapi-feed.high.live`, resolved automatically the same way `Client`'s
-host is. There is no sandbox feed: `NewFeed` refuses to build one for
-`Environment: EnvironmentSandbox` (or `HIGH_ENVIRONMENT=sandbox`), rather
-than quietly connecting to production.
+`Feed` streams live quotes, market depth and index values over a WebSocket. It
+is separate from the REST `Client`, but is built from the same `Options` and
+credentials.
+
+It is **production only**. The host is `wss://open-feed.high.live`, resolved
+automatically; `Options.WSBaseURL` or `HIGH_WS_BASE_URL` overrides it. There
+is no sandbox feed, so `NewFeed` returns an error for
+`Environment: EnvironmentSandbox` (or `HIGH_ENVIRONMENT=sandbox`).
+
+- [Requirements and install](#requirements-and-install)
+- [Feed quick start](#feed-quick-start)
+- [Scrip keys and exchanges](#scrip-keys-and-exchanges)
+- [Subscribing](#subscribing)
+- [Unsubscribing](#unsubscribing)
+- [Channels and modes](#channels-and-modes)
+- [Index feed](#index-feed)
+- [Data models](#data-models)
+- [Events, errors and reconnection](#events-errors-and-reconnection)
+- [Limits and known limitations](#limits-and-known-limitations)
+
+### Requirements and install
+
+- Go 1.23 or newer.
+- `go get github.com/high-oss/High_Go`. There is nothing else to install.
+- An access token for an account with a Data API subscription, passed as
+  `Options.AccessToken` or in `HIGH_ACCESS_TOKEN`.
+
+The wire protocol is handled by the HyperSync datafeed library, vendored in
+`internal/hsgolib`. It is third-party code and is not covered by this
+repository's MIT licence; see
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). The only additional module
+dependency is [`github.com/coder/websocket`](https://github.com/coder/websocket).
+
+### Feed quick start
 
 ```go
-feed, err := highopenapi.NewFeed(highopenapi.Options{AccessToken: os.Getenv("HIGH_ACCESS_TOKEN")})
-if err != nil {
-	log.Fatal(err)
-}
-defer feed.Close()
+package main
 
-ctx := context.Background()
-if err := feed.Connect(ctx); err != nil {
-	log.Fatal(err)
-}
-if err := feed.SubscribeQuotes(ctx, []string{"NSE@2885", "NSE@22"}); err != nil {
-	log.Fatal(err)
-}
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
 
-for quote := range feed.Quotes() {
-	fmt.Println(quote.ScripKey, quote.LastTradedPrice, quote.Changed)
+	highopenapi "github.com/high-oss/High_Go"
+)
+
+func main() {
+	feed, err := highopenapi.NewFeed(highopenapi.Options{
+		AccessToken: os.Getenv("HIGH_ACCESS_TOKEN"),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer feed.Close()
+
+	// Ctrl+C cancels ctx, which closes the feed and ends the loop below.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	if err := feed.Connect(ctx); err != nil {
+		log.Fatal(err)
+	}
+	if err := feed.SubscribeQuotes(ctx, []string{"NSE@2885", "NSE@22"}); err != nil {
+		log.Fatal(err)
+	}
+
+	for quote := range feed.Quotes() {
+		fmt.Println(quote.ScripKey, quote.LastTradedPrice, quote.ChangePercent)
+	}
 }
 ```
 
-See `Example_feed` in `example_test.go` for a runnable, `go test`-checked
-version of this against a local server.
+`Example_feed` in `example_test.go` is a runnable, `go test`-checked example
+against a local server.
 
-**Subscribing.** You subscribe with HIGH scrip keys — the same
-`NSE@2885`-shaped keys `Instrument.ScripKey` and every other method use.
-There are three pairs of methods, one per kind of data, instead of a single
-method taking a "kind" argument — this way a caller can never pass an index
-key to the quote methods (or an equity key to the index methods) and have it
-silently do the wrong thing:
+### Scrip keys and exchanges
 
-| Method | Delivered on |
+Every method takes HIGH scrip keys of the form `<Exchange>@<Token>`, such as
+`NSE@2885`. These are the values of `Instrument.ScripKey` in the instrument
+list.
+
+| Prefix | `FeedExchange` constant |
 |---|---|
-| `SubscribeQuotes` / `UnsubscribeQuotes` | `Quotes()` (plus `Depths()` for any top-of-book fields the same tick carries) |
-| `SubscribeDepth` / `UnsubscribeDepth` | `Depths()`, five order-book levels |
-| `SubscribeIndices` / `UnsubscribeIndices` | `Indices()` |
+| `NSE@` | `FeedExchangeNSE` |
+| `NSEFO@` | `FeedExchangeNSEFO` |
+| `BSE@` | `FeedExchangeBSE` |
+| `BSEFO@` | `FeedExchangeBSEFO` |
+| `MCXFO@` | `FeedExchangeMCXFO` |
 
-`SnapshotQuotes`, `SnapshotDepth` and `SnapshotIndices` request one
-immediate update without a standing subscription, delivered the same way an
-ordinary update is.
+MCX spot (`MCX@`) has no live feed and is refused.
 
-`SubscribeIndices` only accepts a key in the SDK's own committed index
-table — a handful of index keys have no live counterpart, or the scrip
-master genuinely shares one key between two different indices, and both
-cases are refused with a clear error rather than a guess. `SubscribeQuotes`
-and `SubscribeDepth` refuse an index key outright, pointing you at
-`SubscribeIndices` instead — an index key silently treated as an equity
-token would be accepted and then simply never tick, which looks exactly
-like a dead instrument.
+Keys can be passed as strings, or built as typed values:
 
-Every `Subscribe`/`Unsubscribe`/`Snapshot` method takes `context.Context`
-first, like every other method in this SDK.
+```go
+key, err := highopenapi.ParseScripKey("NSE@2885") // rejects anything malformed
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(key.Exchange, key.Token, key.String()) // NSE 2885 NSE@2885
+```
 
-**Typed models.** `Quotes()`, `Depths()` and `Indices()` each deliver a
-complete, merged `Quote`, `Depth` or `Index` — every update from the feed is
-a partial delta, and this package owns the merge, so you always receive the
-instrument's full current state, keyed by the scrip key you subscribed
-with (`ScripKey`), never a feed-internal identifier. `Changed` lists exactly
-which fields this particular update touched, for a caller who wants to know
-what moved; `Extra` carries any field the feed sends that this SDK does not
-yet know about, so a vendor addition reaches you instead of vanishing.
+### Subscribing
 
-`Depth.Levels` and `Depth.Source` say what book you are looking at: a
-one-level top-of-book split out of a quote tick (`Levels` 1, `Source`
-`DepthSourceQuote`), or the feed's own five-level book from
-`SubscribeDepth` (`Levels` 5, `DepthSourceDepth`). The two are never
-conflated — a one-level book is never padded out to look like a five-level
-one.
+There are separate methods for each kind of data:
 
-Prices and other money-shaped fields are `Decimal`, not `float64` — the feed
-sends them as exact decimal strings, and this SDK never routes them through
-a binary float. Call `.Float64()` if you have decided an approximation is
-fine for your use case (charting, say); nothing in this package does that
-for you. Timestamps (`LastTradedTime`, `FeedTime`) are `time.Time` in IST —
-the feed sends no timezone of its own, and IST is what it means.
+| Kind | Methods | Delivered on |
+|---|---|---|
+| Quotes | `SubscribeQuotes`, `UnsubscribeQuotes`, `SnapshotQuotes` | `Quotes()`; the best bid and ask also on `Depths()` |
+| Five-level depth | `SubscribeDepth`, `UnsubscribeDepth`, `SnapshotDepth` | `Depths()` |
+| Indices | `SubscribeIndices`, `UnsubscribeIndices`, `SnapshotIndices` | `Indices()` |
 
-**Errors.** `Connect` returns a `*FeedAuthError` (carrying `StCode`, `Msg`
-and a best-effort `Kind` — `FeedAuthErrorNoDataPlan`,
-`FeedAuthErrorInvalidToken`, `FeedAuthErrorMalformedRequest`, or
-`FeedAuthErrorUnknown`) when the server refuses the connection outright —
-most commonly no active Data API subscription, or an invalid or expired
-access token. This is never retried and never triggers a reconnect: the
-server will keep refusing. `Subscribe*` returns a `*FeedLimitError` when a
-subscription would exceed the connection-wide limit the server declared at
-connect time; large subscriptions are already split across requests
-automatically to stay under the per-request limit.
+Call them after `Connect`. The quote and index methods take an optional
+`FeedMode`.
 
-**Reconnection.** A transport failure (not an auth failure) triggers an
-automatic reconnect with backoff: `Feed` re-authenticates and re-subscribes
-everything you had subscribed before resuming delivery. A reconnect that
-fails to re-authenticate stops retrying and reports the failure on
-`Errors()` rather than looping forever against a server that will keep
-refusing. Cancelling the `context.Context` passed to `Connect` (or calling
-`Close`) closes the socket and every delivery channel; `Feed` is safe for
-concurrent use.
+```go
+keys := []string{"NSE@2885"}
 
-**Dependency.** `Feed` is built on
-[`github.com/coder/websocket`](https://github.com/coder/websocket), the one
-new runtime dependency this SDK adds beyond the oapi-codegen runtime
-support package.
+err = feed.SubscribeQuotes(ctx, keys) // full mode, the default for quotes
+err = feed.SubscribeQuotes(ctx, keys, highopenapi.FeedModeLite)
+err = feed.SubscribeDepth(ctx, keys)
+```
+
+Every method also has a `...Request` form that takes a typed `FeedRequest`:
+
+```go
+err = feed.SubscribeQuotesRequest(ctx, highopenapi.FeedRequest{
+	ScripKeys: []highopenapi.ScripKey{{Exchange: highopenapi.FeedExchangeNSE, Token: "2885"}},
+	Mode:      highopenapi.FeedModeFull,
+})
+```
+
+A method validates all its keys before sending anything, so one bad key fails
+the whole call.
+
+**Snapshots** request a one-off update, delivered like any other. For an
+instrument you already hold, the SDK asks the server for a snapshot. For one
+you do not hold, it subscribes, delivers the first update and unsubscribes.
+
+```go
+err = feed.SnapshotQuotes(ctx, []string{"NSE@22"})
+```
+
+#### Argument models
+
+| Type | Fields or values |
+|---|---|
+| `FeedRequest` | `ScripKeys []ScripKey`; `Mode FeedMode` (empty means full for quotes and lite for indices; ignored by the depth methods) |
+| `ScripKey` | `Exchange FeedExchange`; `Token string` (digits only) |
+| `FeedExchange` | The five constants listed above |
+| `FeedMode` | `FeedModeLite` (`"lite"`), `FeedModeFull` (`"full"`) |
+| `FeedChannel` | `FeedChannelLite` 1, `FeedChannelFull` 2, `FeedChannelDepth` 3, `FeedChannelIndex` 4, `FeedChannelIndexFull` 5 |
+
+The connection itself is configured through `Options`: `AccessToken`,
+`Environment`, `WSBaseURL`, `LogLevel` and `LogSink`.
+
+### Unsubscribing
+
+Each call removes exactly one kind, in one mode, for the keys you pass.
+
+| Call | Removes | Keeps |
+|---|---|---|
+| `UnsubscribeQuotes(ctx, keys)` | full quotes | lite quotes, depth |
+| `UnsubscribeQuotes(ctx, keys, FeedModeFull)` | full quotes | lite quotes, depth |
+| `UnsubscribeQuotes(ctx, keys, FeedModeLite)` | lite quotes | full quotes, depth |
+| `UnsubscribeDepth(ctx, keys)` | five-level depth | quotes in either mode |
+| `UnsubscribeIndices(ctx, keys)` | **lite** index updates | full index updates |
+| `UnsubscribeIndices(ctx, keys, FeedModeLite)` | lite index updates | full index updates |
+| `UnsubscribeIndices(ctx, keys, FeedModeFull)` | full index updates | lite index updates |
+
+Omitting the mode means the default mode, not "every mode". In particular, if
+you subscribed to an index with `FeedModeFull`, you must pass `FeedModeFull`
+to unsubscribe it.
+
+To stop everything for an instrument you hold in both modes and in depth:
+
+```go
+keys := []string{"NSE@2885"}
+for _, mode := range []highopenapi.FeedMode{highopenapi.FeedModeFull, highopenapi.FeedModeLite} {
+	if err := feed.UnsubscribeQuotes(ctx, keys, mode); err != nil {
+		log.Fatal(err)
+	}
+}
+if err := feed.UnsubscribeDepth(ctx, keys); err != nil {
+	log.Fatal(err)
+}
+```
+
+Unsubscribing something you do not hold sends nothing and returns nil.
+Updates for an instrument stop being delivered once its last mode of that kind
+is removed.
+
+### Channels and modes
+
+The feed multiplexes numbered channels. The SDK chooses the channel from the
+method and the mode; no method takes a channel number.
+
+| Channel | Constant | Carries |
+|---|---|---|
+| 1 | `FeedChannelLite` | Quotes, `FeedModeLite` |
+| 2 | `FeedChannelFull` | Quotes, `FeedModeFull` (default) |
+| 3 | `FeedChannelDepth` | Five-level depth |
+| 4 | `FeedChannelIndex` | Indices, `FeedModeLite` (default) |
+| 5 | `FeedChannelIndexFull` | Indices, `FeedModeFull` |
+
+Channels 2 and 5 are switched to full mode after every connect and reconnect.
+
+For quotes, a **full** subscription carries every field. A **lite**
+subscription carries the last traded price, previous close, change, change
+percentage and price scaling, plus `ScripKey`, `TradingSymbol` and
+`ReceivedTime`. Indices and depth carry the same fields in lite and full.
+
+The two modes are independent subscriptions: an instrument can be held in
+both. There is no single "change mode" call. To switch, subscribe in the new
+mode and then unsubscribe the old one, which avoids a gap in updates:
+
+```go
+keys := []string{"NSE@2885"}
+
+// Full to lite.
+if err := feed.SubscribeQuotes(ctx, keys, highopenapi.FeedModeLite); err != nil {
+	log.Fatal(err)
+}
+if err := feed.UnsubscribeQuotes(ctx, keys, highopenapi.FeedModeFull); err != nil {
+	log.Fatal(err)
+}
+
+// Lite back to full.
+if err := feed.SubscribeQuotes(ctx, keys, highopenapi.FeedModeFull); err != nil {
+	log.Fatal(err)
+}
+if err := feed.UnsubscribeQuotes(ctx, keys, highopenapi.FeedModeLite); err != nil {
+	log.Fatal(err)
+}
+```
+
+When the last full quote subscription of an instrument is removed, the fields only
+full mode keeps up to date are cleared, so later updates show them as zero
+values rather than as old data. That also applies if you unsubscribe and then
+subscribe in lite mode. A full update that arrives while only the lite
+subscription is left is reduced to the lite fields. Clearing sends no event of
+its own.
+
+### Index feed
+
+Indices have their own methods, because the feed identifies them by name
+rather than by token. You still pass HIGH scrip keys:
+
+```go
+indices := []string{"NSE@26000", "BSE@19000"} // Nifty 50, SENSEX
+
+err = feed.SubscribeIndices(ctx, indices, highopenapi.FeedModeFull)
+
+for index := range feed.Indices() {
+	fmt.Println(index.ScripKey, index.IndexName, index.IndexValue, index.ChangePercent)
+}
+```
+
+The default mode is lite. Lite and full carry the same index fields (open,
+high and low included); the mode only chooses the channel.
+
+Only the keys in the SDK's index table
+([`feed_index_table.go`](feed_index_table.go)) are accepted. A few index keys
+have no live feed and are refused with the reason. `SubscribeQuotes` and
+`SubscribeDepth` refuse index keys, and `SubscribeIndices` refuses other keys.
+
+### Data models
+
+The feed sends only what changed. The SDK merges each message into the
+instrument's state, so every `Quote`, `Depth` and `Index` you receive is a
+complete snapshot of everything received so far.
+
+A field the feed has not sent has its zero value: an empty `Decimal` or
+string, a zero `time.Time`, a nil pointer, or 0. Prices are `Decimal`, a
+string type holding the exact decimal text; call `Float64()` if an
+approximation is acceptable. Times are in IST.
+
+#### Quote
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ScripKey` | `string` | The key you subscribed with |
+| `TradingSymbol` | `string` | The feed's symbol |
+| `LastTradedPrice` | `Decimal` | Last traded price |
+| `LastTradedQuantity` | `int64` | Quantity of the last trade |
+| `LastTradedTime` | `time.Time` | Time of the last trade |
+| `Volume` | `int64` | Quantity traded today |
+| `Turnover` | `Decimal` | Value traded today |
+| `AverageTradePrice` | `Decimal` | Volume-weighted average price today |
+| `Open`, `High`, `Low` | `Decimal` | Today's open, high and low |
+| `PreviousClose` | `Decimal` | Previous session's close |
+| `YearHigh`, `YearLow` | `Decimal` | 52-week high and low |
+| `Change` | `Decimal` | Change from the previous close |
+| `ChangePercent` | `Decimal` | Percentage change from the previous close |
+| `TotalBuyQuantity`, `TotalSellQuantity` | `int64` | Pending quantity on each side |
+| `OpenInterest` | `int64` | Open interest |
+| `PreviousOpenInterest` | `*int64` | Previous session's open interest |
+| `OpenInterestChange` | `*int64` | Change in open interest |
+| `OpenInterestChangePercent` | `Decimal` | Percentage change in open interest |
+| `LowerCircuitLimit`, `UpperCircuitLimit` | `Decimal` | Circuit limits |
+| `BestBidPrice`, `BestAskPrice` | `Decimal` | Best bid and ask prices |
+| `BestBidQuantity`, `BestAskQuantity` | `*int64` | Best bid and ask quantities |
+| `FeedTime` | `time.Time` | Exchange update time |
+| `FeederTime`, `DDSTime` | `time.Time` | Timestamps of the feed's two relay stages |
+| `ReceivedTime` | `time.Time` | When your process decoded the update |
+| `Multiplier`, `Precision` | `int64` | Price scaling; prices are already scaled |
+| `Changed` | `[]string` | Names of the fields this update touched |
+| `Extra` | `map[string]string` | Fields the SDK does not recognise, by the feed's name |
+
+#### Depth and DepthLevel
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ScripKey` | `string` | The key you subscribed with |
+| `Levels` | `int` | 1 or 5 |
+| `Source` | `DepthSource` | `DepthSourceQuote` or `DepthSourceDepth` |
+| `Bids`, `Asks` | `[]DepthLevel` | `Levels` entries each, best first |
+| `TradingSymbol` | `string` | The feed's symbol |
+| `FeederTime`, `DDSTime`, `ReceivedTime` | `time.Time` | As on `Quote` |
+| `Multiplier`, `Precision` | `int64` | As on `Quote` |
+| `Changed` | `[]string` | What this update touched |
+| `Extra` | `map[string]string` | Unrecognised fields |
+
+| `DepthLevel` field | Type | Meaning |
+|---|---|---|
+| `Price` | `Decimal` | Price at this level |
+| `Quantity` | `int64` | Quantity at this level |
+| `Orders` | `int64` | Number of orders (five-level book only) |
+
+`Depths()` carries two kinds of book. A full quote subscription produces a
+one-level book (`Levels` 1, `DepthSourceQuote`) that has only `ScripKey`,
+`Levels`, `Source`, `Bids`, `Asks` and `Changed`. `SubscribeDepth` produces
+the five-level book (`Levels` 5, `DepthSourceDepth`). Check `Source` if you use
+both.
+
+#### Index (IndexTick)
+
+`IndexTick` is another name for `Index`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ScripKey` | `string` | The key you subscribed with |
+| `IndexName` | `string` | The feed's name, for example `Nifty 50` |
+| `TradingSymbol` | `string` | The feed's symbol |
+| `IndexValue` | `Decimal` | Current value |
+| `PreviousClose` | `Decimal` | Previous session's close |
+| `Open`, `High`, `Low` | `Decimal` | Today's open, high and low |
+| `YearHigh`, `YearLow` | `Decimal` | 52-week high and low, if the server sends them |
+| `Change`, `ChangePercent` | `Decimal` | Change from the previous close |
+| `FeedTime`, `FeederTime`, `DDSTime`, `ReceivedTime` | `time.Time` | As on `Quote` |
+| `Multiplier`, `Precision` | `int64` | As on `Quote` |
+| `Changed` | `[]string` | Names of the fields this update touched |
+| `Extra` | `map[string]string` | Unrecognised fields |
+
+#### FeedTick
+
+`Ticks()` delivers every update on a single channel.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Kind` | `FeedTickKind` | `FeedTickQuote`, `FeedTickDepth` or `FeedTickIndex` |
+| `ScripKey` | `string` | The key you subscribed with |
+| `Data` | `FeedData` | A `Quote`, `Depth` or `Index` value, matching `Kind` |
+| `ChangedFields` | `[]string` | Same as the model's `Changed` |
+
+```go
+ticks := feed.Ticks() // call this before subscribing
+if err := feed.SubscribeQuotes(ctx, []string{"NSE@2885"}); err != nil {
+	log.Fatal(err)
+}
+for tick := range ticks {
+	switch data := tick.Data.(type) {
+	case highopenapi.Quote:
+		fmt.Println("quote", tick.ScripKey, data.LastTradedPrice)
+	case highopenapi.Depth:
+		fmt.Println("depth", tick.ScripKey, data.Bids[0].Price, data.Asks[0].Price)
+	case highopenapi.Index:
+		fmt.Println("index", tick.ScripKey, data.IndexValue)
+	}
+}
+```
+
+### Events, errors and reconnection
+
+| Channel | Delivers |
+|---|---|
+| `Quotes()` | `Quote` |
+| `Depths()` | `Depth` |
+| `Indices()` | `Index` |
+| `Ticks()` | `FeedTick`, from the first call of `Ticks()` onwards |
+| `Errors()` | `error`, for failures after `Connect` has returned |
+
+Read the channels in their own goroutine, or several in one `select`. The data
+channels hold 1024 updates; when one is full, new updates on it are dropped, so
+a slow reader never stalls the connection. The next update that gets through
+still carries the full merged state. Channels you do not read simply fill up.
+All of them are closed when the feed shuts down.
+
+```go
+for {
+	select {
+	case quote, ok := <-feed.Quotes():
+		if !ok {
+			return
+		}
+		fmt.Println(quote.ScripKey, quote.LastTradedPrice)
+	case err, ok := <-feed.Errors():
+		if !ok {
+			return
+		}
+		log.Println("feed:", err)
+	}
+}
+```
+
+**Connect errors.**
+
+```go
+if err := feed.Connect(ctx); err != nil {
+	var authErr *highopenapi.FeedAuthError
+	switch {
+	case errors.As(err, &authErr):
+		log.Fatal("the server refused the token: ", authErr)
+	case errors.Is(err, highopenapi.ErrFeedInUse):
+		log.Fatal("another Feed is already connected")
+	default:
+		log.Fatal(err) // network failure and the like
+	}
+}
+```
+
+A `*FeedAuthError` usually means an invalid or expired token, or no active Data
+API subscription. The server's reason does not reach the SDK, so it cannot
+tell these apart: `StCode` is 11001 and `Kind` is `FeedAuthErrorUnknown`. A
+refused token is never retried. A network failure is returned as a `*APIError` with `Status` 0.
+
+**Method errors.** Subscribe, unsubscribe and snapshot calls return an error
+for an invalid key or mode, when the feed is not connected, or when `ctx` is
+done. Subscribe and snapshot calls return a `*FeedLimitError` (`Limit`, `Max`,
+`Requested`) when they would exceed the connection limit. A nil error means the
+request was accepted for sending; the library does not confirm delivery. A
+request the server rejects is logged at warn level (logging is off unless you
+set `LogLevel`).
+
+**Reconnection.** A lost connection is re-established automatically, starting
+after 0.5 seconds and backing off to 30 seconds (the delay starts over once a
+connection has lasted 30 seconds). The SDK authenticates again,
+restores the channel modes and resends your subscriptions. Subscribe and
+unsubscribe calls made meanwhile are recorded and take effect then; snapshot
+calls return an error. If the token is refused during a reconnect, the feed
+stops, reports the `*FeedAuthError` on `Errors()` and closes its channels;
+connect a new `Feed` with a new token and subscribe again.
+
+If nothing has arrived for 30 seconds, the SDK resends the channel-mode
+request, and treats the connection as dead if nothing arrives within 10 more
+seconds. This check is active only if the server acknowledges that request.
+
+**Closing.** Call `Close`, or cancel the context passed to `Connect`. A closed
+`Feed` cannot be reconnected; create a new one.
+
+### Limits and known limitations
+
+- **One live connection per process.** While one `Feed` is connected, `Connect`
+  on another returns `ErrFeedInUse`.
+- **2000 scrip keys per connection**, or fewer if the server declares a lower
+  limit. A key held as a quote, as depth, as an index or in both modes counts
+  once. A pending snapshot counts until it is delivered. A call that would
+  exceed the limit returns a `*FeedLimitError` and sends nothing. If a
+  reconnect declares a lower limit, the keys that sort last are dropped and the
+  same error arrives on `Errors()`.
+- **100 scrip keys per request.** Larger calls, and the resubscription after a
+  reconnect, are split automatically. The batches are not atomic: the library
+  reports no outcome, so a batch that is lost or that the server rejects does
+  not undo the others. The subscriptions stay recorded and are sent again after
+  a reconnect.
+- **5 connections per API key**, counted by the server across all your
+  processes and hosts. The SDK does not enforce it. The server's way of
+  refusing a sixth is not documented: a refused connection request is a
+  `*FeedAuthError` and is not retried, and a connection that is merely closed
+  is retried with a delay that grows to 30 seconds.
+- A snapshot is not repeated after a reconnect.
+- A snapshot of an instrument you hold only in lite mode returns the lite
+  fields only.
+- A subscribe call made during a reconnect returns nil. If the token is then
+  refused, it is never sent; the refusal on `Errors()` is the signal.
+- A panic in your `LogSink` is swallowed by the feed.
+- The network dial cannot be interrupted: cancelling `ctx` makes `Connect`
+  return, and a later `Connect` waits for the abandoned dial to end.
+- **The race detector reports data races** inside the vendored library: when a
+  connection closes, and when you subscribe while ticks are arriving. A
+  `go test -race` run that does either fails.
 
 ## Regenerating
 
@@ -481,8 +974,8 @@ Types are generated from the canonical spec at the commit pinned in
 ```bash
 # From ../spec, at the pinned commit:
 git -C ../spec show <commit>:openapi.json > generated/openapi.json
-go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.0 \
-  -config generated/config.yaml generated/openapi.json
+cd generated && go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.0 \
+  -config config.yaml openapi.json
 ```
 
 `generated/` is committed and never hand-edited. To move to a newer

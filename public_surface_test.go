@@ -21,7 +21,7 @@ var expectedSurface = map[string][]string{
 	"Orders":    {"Place", "Modify", "Get", "Cancel", "List", "Trades", "TradesFor", "Charges", "Margin"},
 	"Portfolio": {"Positions", "Holdings", "Funds", "ConvertPosition", "SetStoploss", "SetTarget", "ExitAllPositions", "ExitPosition"},
 	"Profile":   {"Get"},
-	"Scrips":    {"Quotes", "Ohlc", "Depth", "Expiries", "FutureData", "Historical", "Intraday", "OptionChain"},
+	"Scrips":    {"Quotes", "Ohlc", "Depth", "Expiries", "FutureData", "Historical", "Intraday", "OptionChain", "Technicals"},
 	"Market":    {"Status"},
 }
 
@@ -50,11 +50,11 @@ func TestPublicSurfaceExposesExactlyTheContractsMethodSet(t *testing.T) {
 		total += len(want)
 	}
 
-	// The spec has 32 operations. The SDK covers 28 of them through these
+	// The spec has 32 operations. The SDK covers 29 of them through these
 	// resources; the instrument list is a sixth resource, tested separately,
-	// and token introspection plus the consent flow are deliberately excluded.
-	if total != 28 {
-		t.Fatalf("total methods = %d, want 28", total)
+	// and the consent flow is deliberately excluded.
+	if total != 29 {
+		t.Fatalf("total methods = %d, want 29", total)
 	}
 }
 
@@ -84,7 +84,8 @@ func sameSet(got, want []string) bool {
 }
 
 // The excluded auth operations — the browser login page, the redirect
-// consent flow, and token introspection — must not exist under any spelling.
+// consent flow, and token introspection (which the API no longer documents)
+// — must not exist under any spelling.
 func TestExcludedAuthOperationsDoNotExist(t *testing.T) {
 	ts := highopenapi.StartTestServer(func(w http.ResponseWriter, r *http.Request, _ int) {
 		highopenapi.WriteJSON(w, 200, highopenapi.Envelope("r", map[string]any{}))

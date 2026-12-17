@@ -6,6 +6,7 @@ package highopenapi_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -233,5 +234,44 @@ func TestOrdersCancelEncodesAnOrderIDThatWouldAlterThePath(t *testing.T) {
 	}
 	if ts.Req(0).URL != "/v1/orders/a%2Fb" {
 		t.Errorf("URL = %q", ts.Req(0).URL)
+	}
+}
+
+// The API answers a placed order with 201, not 200.
+func TestOrdersPlaceAcceptsA201(t *testing.T) {
+	ts := highopenapi.StartTestServer(func(w http.ResponseWriter, r *http.Request, _ int) {
+		highopenapi.WriteJSON(w, http.StatusCreated, highopenapi.Envelope("r", map[string]any{"orderId": "2609250000123456"}))
+	})
+	defer ts.Close()
+
+	result, err := clientFor(t, ts, nil).Orders.Place(context.Background(), highopenapi.PlaceOrderRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.OrderId != "2609250000123456" {
+		t.Errorf("result = %+v", result)
+	}
+}
+
+func TestOrdersRejectionCarriesTheOrderIDWhenThereIsOne(t *testing.T) {
+	ts := highopenapi.StartTestServer(func(w http.ResponseWriter, r *http.Request, index int) {
+		body := map[string]any{"requestId": "r", "code": "ORDER_REJECTED", "message": "Insufficient funds"}
+		if index == 0 {
+			body["data"] = map[string]any{"orderId": "2609250000123456"}
+		}
+		highopenapi.WriteJSON(w, 400, body)
+	})
+	defer ts.Close()
+	client := clientFor(t, ts, nil)
+
+	for _, want := range []string{"2609250000123456", ""} {
+		_, err := client.Orders.Place(context.Background(), highopenapi.PlaceOrderRequest{})
+		var apiErr *highopenapi.APIError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("err = %v", err)
+		}
+		if apiErr.OrderID != want {
+			t.Errorf("OrderID = %q, want %q", apiErr.OrderID, want)
+		}
 	}
 }
